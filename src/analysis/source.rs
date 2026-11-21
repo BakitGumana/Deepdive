@@ -8,6 +8,118 @@ struct Rule {
     re: Regex,
     severity: Severity,
     message: &'static str,
+    /// Optional post-match filter. Receives the matching line and whether the
+    /// file references a process-launching API; returning false drops the hit.
+    keep: Option<fn(&str, bool) -> bool>,
+}
+
+/// Tokens that show a JavaScript/TypeScript file can actually launch a process.
+const PROCESS_API_MARKERS: &[&str] = &[
+    "child_process",
+    "childprocess",
+    "child-process",
+    "execa",
+    "cross-spawn",
+];
+
+fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// True when the file imports or otherwise names a process-launching module.
+pub(crate) fn mentions_process_api(content: &str) -> bool {
+    PROCESS_API_MARKERS
+        .iter()
+        .any(|marker| contains_ignore_ascii_case(content, marker))
+}
+
+/// The identifier immediately before `text` (e.g. `child_process` in
+/// `child_process` from `child_process.exec`), if there is one.
+pub(crate) fn trailing_identifier(text: &str) -> Option<&str> {
+    let trimmed = text.trim_end();
+    let bytes = trimmed.as_bytes();
+    let mut start = bytes.len();
+    while start > 0 {
+        let c = bytes[start - 1];
+        if c.is_ascii_alphanumeric() || c == b'_' || c == b'$' {
+            start -= 1;
+        } else {
+            break;
+        }
+    }
+    if start < bytes.len() {
+        Some(&trimmed[start..])
+    } else {
+        None
+    }
+}
+
+/// Receivers whose `.exec()`/`.spawn()` actually start a process. Everything
+/// else (`RegExp.prototype.exec`, `db.exec`, `device.spawn`, helper objects)
+/// is not a command runner.
+pub(crate) fn is_process_receiver(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "child_process"
+            | "childprocess"
+            | "cp"
+            | "child"
+            | "subprocess"
+            | "execa"
+            | "shell"
+            | "sh"
+            | "bash"
+            | "cmd"
+            | "powershell"
+            | "pwsh"
+            | "pty"
+            | "fork"
+    ) || name.ends_with("childprocess")
+        || name.ends_with("_process")
+        || name.ends_with("subprocess")
+}
+
+fn keeps_process_call(line: &str, has_process_api: bool, method: &str) -> bool {
+    if !has_process_api {
+        return false;
+    }
+    let mut offset = 0;
+    while let Some(found) = line[offset..].find(method) {
+        let index = offset + found;
+        let after = &line[index + method.len()..];
+        if after.trim_start().starts_with('(') {
+            let receiver = trailing_identifier(&line[..index]);
+            if receiver.map(is_process_receiver).unwrap_or(false) {
+                return true;
+            }
+            // Handle `require("child_process").exec(...)`.
+            if contains_ignore_ascii_case(&line[..index], "child_process") {
+                return true;
+            }
+        }
+        offset = index + method.len();
+    }
+    false
+}
+
+fn keeps_exec_call(line: &str, has_process_api: bool) -> bool {
+    keeps_process_call(line, has_process_api, ".exec")
+}
+
+fn keeps_spawn_call(line: &str, has_process_api: bool) -> bool {
+    keeps_process_call(line, has_process_api, ".spawn")
+}
+
+fn keep_filter(id: &str) -> Option<fn(&str, bool) -> bool> {
+    match id {
+        "dangerous.exec-call" => Some(keeps_exec_call),
+        "dangerous.spawn-call" => Some(keeps_spawn_call),
+        _ => None,
+    }
 }
 
 fn rules() -> &'static [Rule] {
@@ -173,6 +285,7 @@ fn rules() -> &'static [Rule] {
                     re,
                     severity: *sev,
                     message: msg,
+                    keep: keep_filter(id),
                 })
             })
             .collect()
@@ -182,26 +295,86 @@ fn rules() -> &'static [Rule] {
 pub fn scan(path: &Path, content: &str) -> Vec<Finding> {
     let mut out = Vec::new();
     let path_str = path.display().to_string();
+    let has_process_api = mentions_process_api(content);
     for (line_no, line) in content.lines().enumerate() {
         for rule in rules() {
-            if rule.re.is_match(line) {
-                out.push(Finding {
-                    id: format!("{}-{}-{}", rule.id, path_str, line_no + 1),
-                    severity: rule.severity,
-                    confidence: 0.7,
-                    rule: rule.id.to_string(),
-                    category: "dangerous-api".to_string(),
-                    location: Location {
-                        path: path_str.clone(),
-                        line: Some(line_no + 1),
-                        column: None,
-                    },
-                    message: rule.message.to_string(),
-                    snippet: Some(line.trim().to_string()),
-                    tags: vec![],
-                });
+            if !rule.re.is_match(line) {
+                continue;
             }
+            if let Some(keep) = rule.keep {
+                if !keep(line, has_process_api) {
+                    continue;
+                }
+            }
+            out.push(Finding {
+                id: format!("{}-{}-{}", rule.id, path_str, line_no + 1),
+                severity: rule.severity,
+                confidence: 0.7,
+                rule: rule.id.to_string(),
+                category: "dangerous-api".to_string(),
+                location: Location {
+                    path: path_str.clone(),
+                    line: Some(line_no + 1),
+                    column: None,
+                },
+                message: rule.message.to_string(),
+                snippet: Some(line.trim().to_string()),
+                tags: vec![],
+            });
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules_hit(path: &str, content: &str) -> Vec<String> {
+        scan(Path::new(path), content)
+            .into_iter()
+            .map(|f| f.rule)
+            .collect()
+    }
+
+    #[test]
+    fn regex_exec_is_not_a_command_call() {
+        let content = "const m = /^(?<name>.+)$/u.exec(line);\n";
+        assert!(!rules_hit("a.js", content).contains(&"dangerous.exec-call".to_string()));
+    }
+
+    #[test]
+    fn database_exec_is_not_a_command_call() {
+        let content = "import Database from \"better-sqlite3\";\ndb.exec(\"PRAGMA query_only=ON\");\n";
+        assert!(!rules_hit("a.ts", content).contains(&"dangerous.exec-call".to_string()));
+    }
+
+    #[test]
+    fn child_process_exec_is_a_command_call() {
+        let content = "import { exec } from \"node:child_process\";\n\
+                       exec(\"tar -xf \" + path);\n\
+                       child_process.exec(cmd);\n";
+        assert!(rules_hit("a.js", content).contains(&"dangerous.exec-call".to_string()));
+    }
+
+    #[test]
+    fn helper_spawn_is_not_a_command_call() {
+        let content = "import { spawn } from \"node:child_process\";\n\
+                       device.spawn(program);\n\
+                       ComputerHelper.spawn({ command });\n";
+        assert!(!rules_hit("a.ts", content).contains(&"dangerous.spawn-call".to_string()));
+    }
+
+    #[test]
+    fn child_process_spawn_is_a_command_call() {
+        let content = "import { spawn } from \"node:child_process\";\n\
+                       child_process.spawn(cmd, args);\n";
+        assert!(rules_hit("a.js", content).contains(&"dangerous.spawn-call".to_string()));
+    }
+
+    #[test]
+    fn exec_without_process_api_is_ignored() {
+        let content = "const token = /x/.exec(line);\n";
+        assert!(!rules_hit("a.js", content).contains(&"dangerous.exec-call".to_string()));
+    }
 }

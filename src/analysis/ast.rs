@@ -2,6 +2,8 @@ use crate::types::{Finding, Location, Severity};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::source::{is_process_receiver, mentions_process_api, trailing_identifier};
+
 const JS_SOURCES: &[&str] = &[
     "process.argv",
     "process.env",
@@ -104,22 +106,23 @@ fn scan_js(path: &Path, content: &str, typescript: bool) -> Vec<Finding> {
     let mut out = Vec::new();
     let path_str = path.display().to_string();
     let mut taint = BTreeMap::new();
-    walk_js(tree.root_node(), content, &path_str, &mut out, &mut taint);
+    let has_process_api = mentions_process_api(content);
+    walk_js(
+        tree.root_node(),
+        content,
+        &path_str,
+        &mut out,
+        &mut taint,
+        has_process_api,
+    );
     out
 }
 
-fn js_sink(func: &str) -> Option<&'static str> {
+fn js_sink(func: &str, has_process_api: bool) -> Option<&'static str> {
     if matches!(func, "eval" | "Function") {
         return Some("code injection");
     }
-    if func.ends_with(".exec")
-        || func == "exec"
-        || func.ends_with("execSync")
-        || func.ends_with(".spawn")
-        || func == "spawn"
-        || func.ends_with("spawnSync")
-        || func.contains("child_process")
-    {
+    if js_process_call(func, has_process_api) {
         return Some("command injection");
     }
     if func.ends_with(".runInNewContext")
@@ -137,6 +140,50 @@ fn js_sink(func: &str) -> Option<&'static str> {
         return Some("SQL injection");
     }
     None
+}
+
+/// Split `a.b.exec` into `(Some("a.b"), "exec")`, and `exec` into `(None, "exec")`.
+fn callee_parts(func: &str) -> (Option<&str>, &str) {
+    match func.rsplit_once('.') {
+        Some((receiver, property)) => (Some(receiver), property),
+        None => (None, func),
+    }
+}
+
+fn receiver_is_process(receiver: &str) -> bool {
+    if trailing_identifier(receiver)
+        .map(is_process_receiver)
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    // Handles `require("child_process")` and `getChildProcess()` receivers.
+    ["child_process", "childprocess", "execa", "subprocess"]
+        .iter()
+        .any(|marker| receiver.to_ascii_lowercase().contains(marker))
+}
+
+/// True only for calls that actually launch a process. `regex.exec(...)` and
+/// `db.exec(...)` are matches/queries, not command execution.
+fn js_process_call(func: &str, has_process_api: bool) -> bool {
+    const PROCESS_METHODS: &[&str] = &[
+        "exec",
+        "spawn",
+        "execSync",
+        "spawnSync",
+        "execFile",
+        "execFileSync",
+        "fork",
+    ];
+    let (receiver, property) = callee_parts(func);
+    if !PROCESS_METHODS.contains(&property) {
+        return false;
+    }
+    match receiver {
+        Some(receiver) => receiver_is_process(receiver),
+        // A bare `exec(...)` is only interesting when the module is imported.
+        None => has_process_api,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -187,6 +234,7 @@ fn walk_js(
     path_str: &str,
     out: &mut Vec<Finding>,
     taint: &mut BTreeMap<String, String>,
+    has_process_api: bool,
 ) {
     // Propagate taint through simple assignments and direct member writes.
     if matches!(node.kind(), "variable_declarator" | "assignment_expression") {
@@ -231,12 +279,7 @@ fn walk_js(
     if node.kind() == "call_expression" {
         if let Some(func) = node.child_by_field_name("function") {
             let func_text = func.utf8_text(content.as_bytes()).unwrap_or("");
-            let dangerous = func_text == "eval"
-                || func_text.ends_with(".exec")
-                || func_text.ends_with(".spawn")
-                || func_text == "exec"
-                || func_text.ends_with("execSync")
-                || func_text.ends_with("spawnSync");
+            let dangerous = func_text == "eval" || js_process_call(func_text, has_process_api);
             if dangerous {
                 let row = node.start_position().row + 1;
                 out.push(Finding {
@@ -259,7 +302,7 @@ fn walk_js(
                 });
             }
             if let (Some(sink_desc), Some(args)) =
-                (js_sink(func_text), node.child_by_field_name("arguments"))
+                (js_sink(func_text, has_process_api), node.child_by_field_name("arguments"))
             {
                 let args_text = args.utf8_text(content.as_bytes()).unwrap_or("");
                 if let Some(source) =
@@ -307,7 +350,7 @@ fn walk_js(
     // Recurse.
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        walk_js(child, content, path_str, out, taint);
+        walk_js(child, content, path_str, out, taint, has_process_api);
     }
 }
 
@@ -498,5 +541,47 @@ mod tests {
     fn python_constant_input_is_not_tainted() {
         let findings = scan_ast(Path::new("app.py"), "value = 'ls'\nos.system(value)\n");
         assert!(!rules(&findings).contains(&"ast.python-tainted-sink"));
+    }
+
+    #[test]
+    fn regex_exec_is_not_a_dangerous_call() {
+        let findings = scan_ast(
+            Path::new("app.ts"),
+            "const boundaries = /^(?<parent>.+)\\/children\\/[^/]+$/u;\n\
+             const match = boundaries.exec(text);\n",
+        );
+        assert!(!rules(&findings).contains(&"ast.js-dangerous-call"));
+    }
+
+    #[test]
+    fn database_exec_is_not_a_dangerous_call() {
+        let findings = scan_ast(
+            Path::new("app.ts"),
+            "import Database from \"better-sqlite3\";\n\
+             const db = new Database(\"file\");\n\
+             db.exec(\"PRAGMA query_only=ON\");\n",
+        );
+        assert!(!rules(&findings).contains(&"ast.js-dangerous-call"));
+    }
+
+    #[test]
+    fn helper_spawn_is_not_a_dangerous_call() {
+        let findings = scan_ast(
+            Path::new("app.ts"),
+            "import { spawn } from \"node:child_process\";\n\
+             device.spawn(program);\n\
+             ComputerHelper.spawn({ command });\n",
+        );
+        assert!(!rules(&findings).contains(&"ast.js-dangerous-call"));
+    }
+
+    #[test]
+    fn child_process_exec_is_a_dangerous_call() {
+        let findings = scan_ast(
+            Path::new("app.js"),
+            "const { exec } = require(\"node:child_process\");\n\
+             child_process.exec(command);\n",
+        );
+        assert!(rules(&findings).contains(&"ast.js-dangerous-call"));
     }
 }

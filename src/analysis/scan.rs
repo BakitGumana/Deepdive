@@ -101,7 +101,36 @@ pub fn scan_file(path: &Path, content: &str) -> Vec<Finding> {
         findings.extend(crate::analysis::polyglot::scan_carved(path, &bytes));
         findings.extend(crate::analysis::firmware::scan(path, &bytes));
     }
+    collapse_ast_duplicates(findings)
+}
+
+/// The AST rule reports the same call as the line-based rule, with a better
+/// message (it names the callee). Drop the line-based duplicate on lines the
+/// AST already covered so each call is reported once.
+fn collapse_ast_duplicates(findings: Vec<Finding>) -> Vec<Finding> {
+    use std::collections::BTreeSet;
+
+    let covered: BTreeSet<(String, Option<usize>)> = findings
+        .iter()
+        .filter(|finding| finding.rule == "ast.js-dangerous-call")
+        .map(|finding| (finding.location.path.clone(), finding.location.line))
+        .collect();
+    if covered.is_empty() {
+        return findings;
+    }
     findings
+        .into_iter()
+        .filter(|finding| {
+            if !matches!(
+                finding.rule.as_str(),
+                "dangerous.exec-call" | "dangerous.spawn-call"
+            ) || finding.tags.iter().any(|tag| tag == "deobfuscated")
+            {
+                return true;
+            }
+            !covered.contains(&(finding.location.path.clone(), finding.location.line))
+        })
+        .collect()
 }
 
 pub fn scan_bytes(path: &Path, bytes: &[u8]) -> Vec<Finding> {

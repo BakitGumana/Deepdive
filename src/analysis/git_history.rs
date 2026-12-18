@@ -45,10 +45,10 @@ pub fn scan_git_history(repo_path: &Path) -> Vec<Finding> {
             out.extend(fd);
         }
     }
-    // Dedup by (rule, snippet).
+    // Dedup by (rule, path, message) so repeated commits/lines collapse to one finding per file.
     let mut seen = std::collections::HashSet::new();
     out.retain(|f| {
-        let key = format!("{}|{}", f.rule, f.snippet.clone().unwrap_or_default());
+        let key = format!("{}|{}|{}", f.rule, f.location.path, f.message);
         seen.insert(key)
     });
     // Limit noise: only keep high+ severity for history.

@@ -197,7 +197,21 @@ pub fn scan(path: &Path, content: &str) -> Vec<Finding> {
             in_run = false;
             // secrets in env
             let lower = t.to_lowercase();
-            if lower.contains("password:") || lower.contains("token:") || lower.contains("secret:")
+            let is_permission_key = lower.starts_with("id-token:")
+                || lower.starts_with("contents:")
+                || lower.starts_with("packages:")
+                || lower.starts_with("actions:")
+                || lower.starts_with("issues:")
+                || lower.starts_with("pull-requests:")
+                || lower.starts_with("security-events:");
+            let permission_value = ["read", "write", "none"]
+                .iter()
+                .any(|v| t.to_ascii_lowercase().ends_with(v));
+            if !is_permission_key
+                && !permission_value
+                && (lower.contains("password:")
+                    || lower.contains("token:")
+                    || lower.contains("secret:"))
             {
                 // informational only if hardcoded value
                 if t.contains(": ") && !t.contains("${{") {

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="tant28403-svg/deepdive"
+REPO="IloveSinigang666/DEEPDIVE"
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
 
 echo "deepdive installer"

@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.93"
 description = "Reverse-engineer and safety-check repositories and files before running them."
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/tant28403-svg/deepdive"
+repository = "https://github.com/IloveSinigang666/DEEPDIVE"
 readme = "README.md"
 keywords = ["security", "malware", "scanner", "reverse-engineering"]
 categories = ["command-line-utilities", "development-tools"]
@@ -68,6 +68,13 @@ thiserror = "1"
 
 # XDG dirs
 directories = "5"
+
+# Web console (optional)
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "net", "time", "sync"], optional = true }
+axum = { version = "0.7", features = ["multipart", "json"], optional = true }
+tower-http = { version = "0.5", features = ["cors", "fs", "trace"], optional = true }
+open = { version = "5", optional = true }
+tokio-stream = { version = "0.1", optional = true }
 tree-sitter = "0.25"
 tree-sitter-javascript = "0.25"
 tree-sitter-typescript = "0.23"
@@ -80,6 +87,8 @@ tempfile = "3"
 
 [features]
 default = []
+web = ["dep:tokio", "dep:axum", "dep:tower-http", "dep:open", "dep:tokio-stream"]
+gui = ["web"]
 git-backend-gix = ["dep:gix"]
 yara = ["dep:yara-x"]
 # Native Linux sandbox (namespaces + seccomp + cgroups). Off by default until it
@@ -121,6 +130,11 @@ features = [
 [[bin]]
 name = "deepdive"
 path = "src/main.rs"
+
+[[bin]]
+name = "deepdive-gui"
+path = "src/bin/deepdive_gui.rs"
+required-features = ["gui"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.29", features = ["sched", "mount", "fs", "user", "process", "signal"], optional = true }

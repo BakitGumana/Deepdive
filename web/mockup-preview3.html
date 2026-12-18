@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>deepdive — Web Console Mockup (grayscale + glass)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { fontFamily: { mono: ['ui-monospace','SFMono-Regular','Menlo','monospace'] } } }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --panel: rgba(20,20,20,0.55);
+      --panel-strong: rgba(28,28,28,0.72);
+      --panel-solid: #141414;
+      --border: rgba(255,255,255,0.08);
+      --border-strong: rgba(255,255,255,0.14);
+      --text: #e6e6e6;
+      --text-muted: #9a9a9a;
+      --accent: #d4d4d4;
+      --accent-ink: #0a0a0a;
+      --safe: #3dd68c;
+      --review: #f5c451;
+      --unsafe: #ff6b6b;
+      --block: #ff3b3b;
+      --sev-critical: #ff3b3b;
+      --sev-high: #ff6b6b;
+      --sev-medium: #f5c451;
+      --sev-low: #a0a0a0;
+      --sev-info: #6b6b6b;
+      --glass-blur: blur(14px) saturate(120%);
+      --glass-shadow: 0 8px 32px rgba(0,0,0,0.45);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      color: var(--text);
+      min-height: 100vh;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(1200px 800px at 50% 30%, #3a3a3a 0%, #1f1f1f 55%, #0d0d0d 100%);
+      position: relative;
+      overflow-x: hidden;
+    }
+    /* blurred orbs behind glass */
+    body::before {
+      content: "";
+      position: fixed; inset: 0; z-index: -2; pointer-events: none;
+      background:
+        radial-gradient(600px 600px at 20% 20%, rgba(255,255,255,0.10), transparent 70%),
+        radial-gradient(500px 500px at 80% 70%, rgba(255,255,255,0.07), transparent 70%);
+      filter: blur(40px);
+    }
+    /* noise texture */
+    body::after {
+      content: "";
+      position: fixed; inset: 0; z-index: -1; pointer-events: none;
+      opacity: 0.035;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='1'/></svg>");
+      mix-blend-mode: overlay;
+    }
+    .glass {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      box-shadow: var(--glass-shadow);
+    }
+    .glass-strong {
+      background: var(--panel-strong);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      box-shadow: var(--glass-shadow);
+    }
+    .glass-solid { /* fallback for reduced transparency */
+      background: var(--panel-solid);
+      border: 1px solid var(--border);
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .glass, .glass-strong { background: var(--panel-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    }
+    .mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+    .verdict-safe { color: var(--safe); }
+    .verdict-review { color: var(--review); }
+    .verdict-unsafe { color: var(--unsafe); }
+    .verdict-block { color: var(--block); }
+    .sev-critical { color: var(--sev-critical); }
+    .sev-high { color: var(--sev-high); }
+    .sev-medium { color: var(--sev-medium); }
+    .sev-low { color: var(--sev-low); }
+    .sev-info { color: var(--sev-info); }
+    .pulse { animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+    .screen { display:none; }
+    .screen.active { display:block; }
+    input, select, textarea {
+      background: rgba(0,0,0,0.35);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 14px;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(212,212,212,0.15);
+    }
+    button.primary {
+      background: var(--accent); color: var(--accent-ink);
+      border: 1px solid var(--accent); font-weight: 600;
+      padding: 8px 16px; border-radius: 8px; cursor: pointer;
+    }
+    button.primary:hover { opacity: 0.9; }
+    button.ghost {
+      background: var(--panel); color: var(--text);
+      border: 1px solid var(--border); padding: 8px 16px; border-radius: 8px; cursor: pointer;
+      backdrop-filter: var(--glass-blur);
+    }
+    button.ghost:hover { background: var(--panel-strong); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px 12px; text-align: left; }
+    thead th { background: var(--panel-strong); color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+    tbody tr { border-top: 1px solid var(--border); }
+    tbody tr:hover { background: rgba(255,255,255,0.03); }
+    pre { background: rgba(0,0,0,0.5); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  </style>
+</head>
+<body>
+  <!-- Top bar (strong glass) -->
+  <header class="glass-strong sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-neutral-300 to-neutral-500 flex items-center justify-center font-bold text-black">dd</div>
+        <div>
+          <div class="font-semibold leading-tight">deepdive console</div>
+          <div class="text-xs text-[var(--text-muted)]">local instance · 127.0.0.1:8787</div>
+        </div>
+      </div>
+      <nav class="flex items-center gap-1 text-sm">
+        <button data-nav="dashboard" class="navbtn px-3 py-1.5 rounded-md bg-white/5 text-white">Dashboard</button>
+        <button data-nav="newscan" class="navbtn px-3 py-1.5 rounded-md text-[var(--text-muted)] hover:bg-white/5">New scan</button>
+        <button data-nav="jobs" class="navbtn px-3 py-1.5 rounded-md text-[var(--text-muted)] hover:bg-white/5">Jobs</button>
+        <button data-nav="settings" class="navbtn px-3 py-1.5 rounded-md text-[var(--text-muted)] hover:bg-white/5">Settings</button>
+      </nav>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="w-2 h-2 rounded-full" style="background:var(--safe)"></span>
+        <span class="text-[var(--text-muted)]">scanner ready</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-6 py-6">
+
+    <!-- DASHBOARD -->
+    <section id="screen-dashboard" class="screen active">
+      <div class="flex items-center justify-between mb-6">
+        <div>
+          <h1 class="text-2xl font-bold">Dashboard</h1>
+          <p class="text-[var(--text-muted)] text-sm">Recent scans and verdicts across your machine.</p>
+        </div>
+        <button data-nav="newscan" class="primary">+ New scan</button>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div class="glass rounded-xl p-4">
+          <div class="text-xs text-[var(--text-muted)]">Scans (30d)</div>
+          <div class="text-2xl font-bold mt-1">47</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-xs text-[var(--text-muted)]">Unsafe / Block</div>
+          <div class="text-2xl font-bold mt-1 verdict-unsafe">9</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-xs text-[var(--text-muted)]">Findings (total)</div>
+          <div class="text-2xl font-bold mt-1">312</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-xs text-[var(--text-muted)]">Sandbox runs</div>
+          <div class="text-2xl font-bold mt-1">12</div>
+        </div>
+      </div>
+
+      <div class="glass rounded-xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
+          <h2 class="font-semibold">Recent scans</h2>
+          <input placeholder="filter by target…" />
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Target</th><th>Verdict</th><th>Score</th><th>Files</th><th>Findings</th><th>Started</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono text-xs">C:\Users\Tristan\Desktop\Project\deepdive</td>
+              <td><span class="verdict-safe font-bold">SAFE</span></td>
+              <td>3</td><td>234</td><td>2</td>
+              <td class="text-[var(--text-muted)]">2 min ago</td>
+              <td><button data-nav="report" class="text-[var(--accent)] hover:underline">view →</button></td>
+            </tr>
+            <tr>
+              <td class="mono text-xs">https://github.com/user/suspicious-repo</td>
+              <td><span class="verdict-unsafe font-bold">UNSAFE</span></td>
+              <td>58</td><td>1,024</td><td>17</td>
+              <td class="text-[var(--text-muted)]">14 min ago</td>
+              <td><button data-nav="report" class="text-[var(--accent)] hover:underline">view →</button></td>
+            </tr>
+            <tr>
+              <td class="mono text-xs">./unknown.zip</td>
+              <td><span class="verdict-block font-bold">BLOCK</span></td>
+              <td>92</td><td>1</td><td>6</td>
+              <td class="text-[var(--text-muted)]">1 h ago</td>
+              <td><button data-nav="report" class="text-[var(--accent)] hover:underline">view →</button></td>
+            </tr>
+            <tr>
+              <td class="mono text-xs">./my-project</td>
+              <td><span class="verdict-review font-bold">REVIEW</span></td>
+              <td>23</td><td>180</td><td>8</td>
+              <td class="text-[var(--text-muted)]">3 h ago</td>
+              <td><button data-nav="report" class="text-[var(--accent)] hover:underline">view →</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- NEW SCAN -->
+    <section id="screen-newscan" class="screen">
+      <h1 class="text-2xl font-bold mb-1">New scan</h1>
+      <p class="text-[var(--text-muted)] text-sm mb-6">Scan a local path, a remote repository, or upload an archive.</p>
+
+      <div class="grid md:grid-cols-3 gap-4 mb-6">
+        <button class="glass rounded-xl p-4 text-left border border-[var(--accent)]">
+          <div class="font-semibold">Local path</div>
+          <div class="text-xs text-[var(--text-muted)] mt-1">Folder or file on this machine</div>
+        </button>
+        <button class="glass rounded-xl p-4 text-left">
+          <div class="font-semibold">Remote URL</div>
+          <div class="text-xs text-[var(--text-muted)] mt-1">Clone safely then scan</div>
+        </button>
+        <button class="glass rounded-xl p-4 text-left">
+          <div class="font-semibold">Upload archive</div>
+          <div class="text-xs text-[var(--text-muted)] mt-1">.zip / .tar.gz / .7z</div>
+        </button>
+      </div>
+
+      <div class="glass rounded-xl p-6 space-y-5">
+        <div>
+          <label class="block text-sm font-medium mb-1.5">Target</label>
+          <input class="w-full mono text-sm" placeholder="C:\path\to\project  or  https://github.com/user/repo" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1.5">Mode</label>
+          <div class="flex gap-2 flex-wrap">
+            <label class="flex items-center gap-2 px-3 py-2 glass rounded-md cursor-pointer"><input type="radio" name="mode" checked /> Static scan</label>
+            <label class="flex items-center gap-2 px-3 py-2 glass rounded-md cursor-pointer"><input type="radio" name="mode" /> Deep audit</label>
+            <label class="flex items-center gap-2 px-3 py-2 glass rounded-md cursor-pointer"><input type="radio" name="mode" /> Sandbox execution</label>
+          </div>
+        </div>
+        <div class="grid md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium mb-1.5">Output format</label>
+            <select class="w-full"><option>json (recommended)</option><option>sarif</option><option>text</option></select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1.5">Min severity</label>
+            <select class="w-full"><option>info</option><option>low</option><option>medium</option><option>high</option><option>critical</option></select>
+          </div>
+        </div>
+        <div class="grid md:grid-cols-2 gap-4 text-sm">
+          <label class="flex items-center gap-2"><input type="checkbox" checked /> Offline (no network)</label>
+          <label class="flex items-center gap-2"><input type="checkbox" /> Intel feed matching</label>
+          <label class="flex items-center gap-2"><input type="checkbox" /> Baseline comparison</label>
+          <label class="flex items-center gap-2"><input type="checkbox" /> Fail on high+</label>
+        </div>
+        <div class="flex items-center justify-end gap-3 pt-2">
+          <button class="ghost">Cancel</button>
+          <button data-nav="running" class="primary">Start scan</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RUNNING -->
+    <section id="screen-running" class="screen">
+      <h1 class="text-2xl font-bold mb-1">Scan running</h1>
+      <p class="text-[var(--text-muted)] text-sm mb-6 mono">target: C:\Users\Tristan\Desktop\Project\deepdive</p>
+      <div class="grid md:grid-cols-3 gap-4 mb-6">
+        <div class="glass rounded-xl p-4">
+          <div class="text-xs text-[var(--text-muted)]">Status</div>
+          <div class="text-lg font-bold mt-1 flex items-center gap-2"><span class="w-2 h-2 rounded-full pulse" style="background:var(--review)"></span> Running</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-xs text-[var(--text-muted)]">Elapsed</div>
+          <div class="text-lg font-bold mt-1 mono">00:12</div>
+        </div>
+        <div class="glass rounded-xl p-4">
+          <div class="text-xs text-[var(--text-muted)]">Files scanned</div>
+          <div class="text-lg font-bold mt-1">187 / 234</div>
+        </div>
+      </div>
+      <div class="glass rounded-xl overflow-hidden">
+        <div class="px-4 py-2 border-b border-[var(--border)] text-xs text-[var(--text-muted)] flex justify-between">
+          <span>Live output</span><span class="mono">job #a1b2c3</span>
+        </div>
+        <pre class="h-80 overflow-auto leading-relaxed">deepdive scan: C:\Users\Tristan\Desktop\Project\deepdive
+files scanned: 234
+  source           180
+  config            32
+  binary            12
+  archive           10
+
+[info] walking files...
+[info] scanning 234 files (8 threads)
+[info] dependency audit: 3 lockfiles found
+[info] git history: 412 commits
+[HIGH] dangerous.exec-eval - ./src/utils.js
+  line 42: Use of eval()
+  > eval(userInput);
+[MEDIUM] secrets.generic-api-key - ./config/prod.json
+  line 15: Generic API key pattern
+...
+<span class="pulse">▌</span></pre>
+      </div>
+      <div class="flex justify-end gap-3 mt-4">
+        <button class="ghost">Cancel job</button>
+        <button data-nav="report" class="primary">View report (when done)</button>
+      </div>
+    </section>
+
+    <!-- REPORT -->
+    <section id="screen-report" class="screen">
+      <div class="flex items-center justify-between mb-6">
+        <div>
+          <h1 class="text-2xl font-bold">Scan report</h1>
+          <p class="text-[var(--text-muted)] text-sm mono">C:\Users\Tristan\Desktop\Project\deepdive · job #a1b2c3</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="ghost text-sm">Download JSON</button>
+          <button class="ghost text-sm">Download SARIF</button>
+          <button class="ghost text-sm">Re-scan</button>
+        </div>
+      </div>
+
+      <div class="glass rounded-xl p-6 mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs text-[var(--text-muted)]">Verdict</div>
+          <div class="text-4xl font-black verdict-review mt-1">REVIEW</div>
+          <div class="text-sm text-[var(--text-muted)] mt-1">risk score <span class="font-bold text-white">23</span> / 100</div>
+        </div>
+        <div class="flex gap-6 text-center">
+          <div><div class="text-2xl font-bold sev-critical">0</div><div class="text-xs text-[var(--text-muted)]">critical</div></div>
+          <div><div class="text-2xl font-bold sev-high">1</div><div class="text-xs text-[var(--text-muted)]">high</div></div>
+          <div><div class="text-2xl font-bold sev-medium">3</div><div class="text-xs text-[var(--text-muted)]">medium</div></div>
+          <div><div class="text-2xl font-bold sev-low">5</div><div class="text-xs text-[var(--text-muted)]">low</div></div>
+          <div><div class="text-2xl font-bold sev-info">2</div><div class="text-xs text-[var(--text-muted)]">info</div></div>
+        </div>
+        <div class="text-sm text-[var(--text-muted)]">
+          <div>Files scanned: <span class="text-white">234</span></div>
+          <div>Suppressed: <span class="text-white">0</span></div>
+          <div>Duration: <span class="text-white">12.4s</span></div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2 mb-4">
+        <button class="primary text-xs">All</button>
+        <button class="ghost text-xs">Critical</button>
+        <button class="ghost text-xs">High</button>
+        <button class="ghost text-xs">Medium</button>
+        <button class="ghost text-xs">Low</button>
+        <input placeholder="filter rule / path…" class="ml-auto text-xs" />
+      </div>
+
+      <div class="glass rounded-xl overflow-hidden mb-6">
+        <table>
+          <thead>
+            <tr><th>Severity</th><th>Rule</th><th>Location</th><th>Message</th><th>Conf.</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="sev-high font-bold">HIGH</td>
+              <td class="mono text-xs">dangerous.exec-eval</td>
+              <td class="mono text-xs">./src/utils.js:42</td>
+              <td>Use of eval()</td>
+              <td class="text-[var(--text-muted)]">0.70</td>
+            </tr>
+            <tr>
+              <td class="sev-medium font-bold">MEDIUM</td>
+              <td class="mono text-xs">secrets.generic-api-key</td>
+              <td class="mono text-xs">./config/prod.json:15</td>
+              <td>Generic API key pattern</td>
+              <td class="text-[var(--text-muted)]">0.85</td>
+            </tr>
+            <tr>
+              <td class="sev-medium font-bold">MEDIUM</td>
+              <td class="mono text-xs">obfuscation.base64-chain</td>
+              <td class="mono text-xs">./lib/decode.js:88</td>
+              <td>Base64 decode chain detected</td>
+              <td class="text-[var(--text-muted)]">0.60</td>
+            </tr>
+            <tr>
+              <td class="sev-low font-bold">LOW</td>
+              <td class="mono text-xs">binary.strings-urls</td>
+              <td class="mono text-xs">./bin/tool.exe</td>
+              <td>Suspicious URL in binary strings</td>
+              <td class="text-[var(--text-muted)]">0.50</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="glass rounded-xl p-5 mb-6">
+        <h2 class="font-semibold mb-3 flex items-center gap-2">Sandbox report <span class="text-xs text-[var(--text-muted)] font-normal">(native · strict)</span></h2>
+        <div class="grid md:grid-cols-4 gap-3 mb-3 text-sm">
+          <div><div class="text-xs text-[var(--text-muted)]">Exit code</div><div class="mono">0</div></div>
+          <div><div class="text-xs text-[var(--text-muted)]">Duration</div><div class="mono">4.2s</div></div>
+          <div><div class="text-xs text-[var(--text-muted)]">Files created</div><div class="mono">3</div></div>
+          <div><div class="text-xs text-[var(--text-muted)]">Network indicators</div><div class="mono verdict-unsafe">2</div></div>
+        </div>
+        <details class="text-sm">
+          <summary class="cursor-pointer text-[var(--accent)]">Show stdout / stderr / process tree</summary>
+          <pre class="mt-3 max-h-48 overflow-auto">[sandbox] backend: windows-native
+[sandbox] policy: network=blocked
+[sandbox] files created: 3
+  C:\...\tmp\payload.dll
+  C:\...\tmp\config.json
+  C:\...\tmp\log.txt
+[sandbox] network indicators: 2
+  185.220.101.45:443 (TLS)
+  91.219.237.244:80 (HTTP)</pre>
+        </details>
+      </div>
+
+      <div class="glass rounded-xl p-5">
+        <h2 class="font-semibold mb-3">Baseline comparison</h2>
+        <div class="grid md:grid-cols-2 gap-4 text-sm">
+          <div class="glass-solid rounded-lg p-3">
+            <div class="text-xs text-[var(--text-muted)] mb-1">New findings (2)</div>
+            <ul class="space-y-1 text-xs mono">
+              <li class="sev-high">+ dangerous.exec-eval · ./src/utils.js:42</li>
+              <li class="sev-medium">+ secrets.generic-api-key · ./config/prod.json:15</li>
+            </ul>
+          </div>
+          <div class="glass-solid rounded-lg p-3">
+            <div class="text-xs text-[var(--text-muted)] mb-1">Resolved (1)</div>
+            <ul class="space-y-1 text-xs mono">
+              <li style="color:var(--safe)">- dangerous.child-process · ./old.js:10</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- JOBS -->
+    <section id="screen-jobs" class="screen">
+      <h1 class="text-2xl font-bold mb-6">Jobs</h1>
+      <div class="glass rounded-xl overflow-hidden">
+        <table>
+          <thead><tr><th>ID</th><th>Target</th><th>Status</th><th>Verdict</th><th>Started</th></tr></thead>
+          <tbody>
+            <tr><td class="mono text-xs">#a1b2c3</td><td class="mono text-xs">deepdive (local)</td><td style="color:var(--review)">running</td><td>—</td><td class="text-[var(--text-muted)]">now</td></tr>
+            <tr><td class="mono text-xs">#9f8e7d</td><td class="mono text-xs">suspicious-repo</td><td style="color:var(--safe)">completed</td><td class="verdict-unsafe">UNSAFE</td><td class="text-[var(--text-muted)]">14m ago</td></tr>
+            <tr><td class="mono text-xs">#7c6b5a</td><td class="mono text-xs">unknown.zip</td><td style="color:var(--safe)">completed</td><td class="verdict-block">BLOCK</td><td class="text-[var(--text-muted)]">1h ago</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="screen-settings" class="screen">
+      <h1 class="text-2xl font-bold mb-6">Settings</h1>
+      <div class="glass rounded-xl p-6 space-y-4 max-w-2xl">
+        <div><label class="block text-sm font-medium mb-1.5">Bind host</label><input value="127.0.0.1" class="w-full" /></div>
+        <div><label class="block text-sm font-medium mb-1.5">Port</label><input value="8787" class="w-full" /></div>
+        <div><label class="block text-sm font-medium mb-1.5">Auth token (optional)</label><input placeholder="leave empty for localhost-only" class="w-full" /></div>
+        <div><label class="block text-sm font-medium mb-1.5">Deepdive binary path</label><input value="C:\Users\Tristan\Desktop\Project\deepdive\target\release\deepdive.exe" class="w-full mono" /></div>
+        <div><label class="block text-sm font-medium mb-1.5">Job retention (days)</label><input value="30" class="w-full" /></div>
+        <div class="flex items-center gap-2 text-sm"><input type="checkbox" /> Enable glassmorphism (disable on low-end / RDP)</div>
+        <div class="flex justify-end"><button class="primary">Save</button></div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const screens = ['dashboard','newscan','running','report','jobs','settings'];
+    function show(name){
+      screens.forEach(s=>document.getElementById('screen-'+s).classList.toggle('active', s===name));
+      document.querySelectorAll('.navbtn').forEach(b=>{
+        const on = b.dataset.nav===name;
+        b.classList.toggle('bg-white/5', on);
+        b.classList.toggle('text-white', on);
+        if(!on){ b.classList.remove('bg-white/5','text-white'); b.classList.add('text-[var(--text-muted)]'); }
+      });
+    }
+    document.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.nav)));
+  </script>
+</body>
+</html>

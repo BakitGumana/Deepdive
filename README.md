@@ -5,7 +5,7 @@
 
 ## What is deepdive?
 
-`deepdive` is a command-line tool for developers and security teams to **reverse-engineer and safety-check repositories, files, and binaries** before executing them. It combines static analysis, dependency auditing, binary inspection, and optional sandbox execution into a single workflow.
+`deepdive` is a command-line tool for developers and security teams to **inspect and safety-check repositories, files, and binaries** before executing them. It is a defensive analysis tool intended for code and artifacts you own or are explicitly authorized to assess. It combines static analysis, dependency auditing, binary inspection, and optional sandbox execution into a single workflow.
 
 **Use cases:**
 - **Pre-commit / CI gate**: Block malicious code before it lands
@@ -14,9 +14,19 @@
 - **Supply-chain security**: Verify third-party code before adding as dependency
 - **Incident response**: Quickly assess what a compromised artifact does
 
+## Ethical & Legal Use
+
+`deepdive` is provided for **defensive security research and authorized assessment only**:
+
+- Only scan code, binaries, repositories, or systems that you own or have explicit permission to test.
+- The project does **not** include malware samples, exploit payloads, credential-theft tools, or attack automation. Test fixtures contain only synthetic, non-functional placeholder values.
+- Optional sandbox execution is meant to safely observe untrusted artifacts in isolation. Do not use it to execute code you are not authorized to handle.
+- You are responsible for complying with all applicable laws and the terms of service of any platform or repository you interact with.
+
 ## Table of Contents
 
 - [Quick Start](#quick-start)
+- [Ethical & Legal Use](#ethical--legal-use)
 - [Installation](#installation)
 - [Commands](#commands)
 - [Flags Reference](#flags-reference)
@@ -39,8 +49,8 @@
 
 ```bash
 # 1. Build the project
-git clone https://github.com/tant28403-svg/deepdive
-cd deepdive
+git clone https://github.com/IloveSinigang666/DEEPDIVE.git
+cd DEEPDIVE
 cargo build --release
 
 # 2. Quick scan of a local folder
@@ -76,6 +86,28 @@ sudo install -m 755 target/release/deepdive /usr/local/bin/
 - **Git** (for `fetch` and `audit` commands)
 - **Docker** (optional, for sandbox backend)
 - **Linux**: `bubblewrap` or `firejail` for native sandbox (optional)
+
+### Build Size & Disk Usage
+
+Rust build artifacts live in `target/` (which is gitignored and never committed). A full-featured **debug build** with debug symbols and incremental compilation caches can grow to **20-30 GB**, especially after repeated rebuilds, because old hashed artifacts accumulate alongside new ones. This is normal Cargo behavior and not part of the repository.
+
+- **Prefer release builds** for normal use: `cargo build --release` (the release profile strips debug symbols and uses far less disk space).
+- **Reclaim space at any time** with:
+  ```bash
+  cargo clean          # removes the entire target/ directory
+  ```
+- **Partial cleanup** (keeps dependency artifacts, removes the largest incremental cache):
+  ```bash
+  rm -rf target/debug/incremental
+  # PowerShell: Remove-Item -Recurse -Force target\debug\incremental
+  ```
+- **Low-disk machines**: disable symbols/incremental builds for the dev profile in `Cargo.toml`:
+  ```toml
+  [profile.dev]
+  debug = false
+  incremental = false
+  ```
+- `target/` is listed in `.gitignore`; do not commit it.
 
 ---
 
@@ -249,7 +281,7 @@ Compatible with GitHub Code Scanning, VS Code, and other tools:
       "driver": {
         "name": "deepdive",
         "version": "2.0.0",
-        "informationUri": "https://github.com/tant28403-svg/deepdive",
+        "informationUri": "https://github.com/IloveSinigang666/DEEPDIVE",
         "rules": [
           { "id": "dangerous.exec-eval", "name": "dangerous.exec-eval", ... }
         ]
@@ -737,7 +769,7 @@ which deepdive
 # 2. Run the freshly built binary directly
 cd deepdive
 ./target/release/deepdive --version
-./target/release/deepdive fetch https://github.com/tant28403-svg/adobo --deep
+./target/release/deepdive fetch https://github.com/user/repo --deep
 
 # 3. Reinstall the new binary
 sudo cp target/release/deepdive /usr/local/bin/deepdive
@@ -789,6 +821,26 @@ deepdive scan . --threads 4
 deepdive scan . --offline
 ```
 
+### `target/` folder is huge (20-30 GB)
+
+Debug builds include full debug symbols and incremental caches, so `target/` can grow to tens of gigabytes after repeated compiles. It is gitignored and fully regenerable:
+
+```bash
+cargo clean                              # remove all build artifacts
+# or, keep dependencies and drop only incremental caches:
+rm -rf target/debug/incremental
+```
+
+For day-to-day builds, use `cargo build --release` (much smaller, stripped). To prevent debug artifacts from growing, add this to `Cargo.toml`:
+
+```toml
+[profile.dev]
+debug = false
+incremental = false
+```
+
+See [Build Size & Disk Usage](#build-size--disk-usage).
+
 ### YARA rules won't compile
 ```bash
 # Rebuild with YARA feature
@@ -825,6 +877,8 @@ deepdive rules test ./my-rules.yara
 | `dotnet` | .NET assembly analysis | ❌ |
 | `java` | Java bytecode analysis | ❌ |
 | `wasm` | WebAssembly analysis | ❌ |
+| `web` | Local web console (axum) | ❌ |
+| `gui` | Windowless GUI launcher (implies `web`) | ❌ |
 
 Build with features:
 ```bash
@@ -863,19 +917,48 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and security policy.
 
 ---
 
+## Web Console (optional)
+
+Build with the `web` (or `gui`) feature to get a local browser UI:
+
+```bash
+cargo build --release --features web          # CLI + `deepdive web`
+cargo build --release --features gui          # also builds deepdive-gui.exe
+```
+
+### Run
+
+```bash
+# Start the server (console window stays open)
+./target/release/deepdive web --port 8787
+
+# Or double-click deepdive-gui.exe (windowless launcher opens your browser)
+```
+
+Then open `http://127.0.0.1:8787`.
+
+### Security notes
+- Binds to `127.0.0.1` by default. Use `--host 0.0.0.0 --allow-remote` only on a trusted network.
+- Optional bearer token: `deepdive web --token <secret>`; enter the same token in the UI settings.
+- The console shells out to the `deepdive` binary per scan; all existing flags (sandbox, deep, offline, rules, baselines) are available.
+- Baselines: pick a previous completed job from the dropdown in the "New scan" form.
+- Auth: `deepdive web --token <secret>`; enter the same token via the "Token" button in the UI.
+
+---
+
 ## License
 
 Dual-licensed under **MIT OR Apache-2.0**.
 
 ```
-Copyright (c) 2024-present tant28403-svg
+Copyright (c) 2024-present IloveSinigang666
 ```
 
 ---
 
 ## Links
 
-- **Repository**: https://github.com/tant28403-svg/deepdive
-- **Issues**: https://github.com/tant28403-svg/deepdive/issues
-- **Releases**: https://github.com/tant28403-svg/deepdive/releases
+- **Repository**: https://github.com/IloveSinigang666/DEEPDIVE
+- **Issues**: https://github.com/IloveSinigang666/DEEPDIVE/issues
+- **Releases**: https://github.com/IloveSinigang666/DEEPDIVE/releases
 - **Documentation**: See `deepdive --help` and this README

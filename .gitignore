@@ -16,6 +16,8 @@ desktop.ini
 .idea/
 *.swp
 
+tree.txt
+
 # Local config / caches
 .deepdive/
 *.log

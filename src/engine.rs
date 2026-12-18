@@ -217,6 +217,9 @@ pub fn execute(path: &Path, opts: &Options) -> Result<i32> {
         }
     }
 
+    // Generic noise reduction: docs/tests are not runtime code.
+    findings.retain(|f| !is_doc_or_test_noise(f));
+
     // Project allowlist / rule toggles / severity overrides.
     let project = ProjectConfig::load(path);
     let suppressed = project.apply(&mut findings);
@@ -378,6 +381,25 @@ pub fn execute(path: &Path, opts: &Options) -> Result<i32> {
     }
 
     Ok(exit)
+}
+
+/// True when a finding is dynamic/behavioral noise in documentation or tests.
+/// These paths describe intent rather than execute it, so `dangerous.*` and
+/// `ast.*` hits there are almost always false positives. Secrets still surface.
+fn is_doc_or_test_noise(f: &Finding) -> bool {
+    if !matches!(f.rule.as_str(), r if r.starts_with("dangerous.") || r.starts_with("ast.")) {
+        return false;
+    }
+    let p = f.location.path.to_ascii_lowercase().replace('\\', "/");
+    let file = p.rsplit('/').next().unwrap_or("");
+    p.contains("/tests/")
+        || p.contains("/docs/")
+        || p.contains("/examples/")
+        || p.contains("/samples/")
+        || p.ends_with(".md")
+        || file.starts_with("test_")
+        || file.starts_with("conftest")
+        || p.contains("/fixtures/")
 }
 
 fn exit_code(opts: &Options, verdict: Verdict, findings: &[Finding]) -> i32 {

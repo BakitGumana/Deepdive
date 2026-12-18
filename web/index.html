@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>deepdive — Web Console</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg:#0a0a0a; --panel:rgba(20,20,20,0.6); --panel-strong:rgba(30,30,30,0.75); --panel-solid:#141414;
+      --border:rgba(255,255,255,0.09); --border-strong:rgba(255,255,255,0.16);
+      --text:#f0f0f0; --muted:#9a9a9a; --accent:#e8e8e8; --accent-ink:#0a0a0a;
+      --safe:#3dd68c; --review:#f5c451; --unsafe:#ff6b6b; --block:#ff3b3b;
+      --sev-critical:#ff3b3b; --sev-high:#ff6b6b; --sev-medium:#f5c451; --sev-low:#a0a0a0; --sev-info:#6b6b6b;
+      --blur:blur(16px) saturate(130%); --shadow:0 10px 40px rgba(0,0,0,0.5);
+    }
+    *{box-sizing:border-box} html,body{margin:0}
+    body{color:var(--text);min-height:100vh;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+      background:radial-gradient(1200px 800px at 50% 20%,#2a2a2a 0%,#141414 50%,#050505 100%);position:relative;overflow-x:hidden}
+    body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+      background:radial-gradient(700px 700px at 15% 15%,rgba(255,255,255,0.08),transparent 70%),
+                 radial-gradient(600px 600px at 85% 75%,rgba(255,255,255,0.05),transparent 70%);
+      filter:blur(50px)}
+    body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:0.04;
+      background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+      mix-blend-mode:overlay}
+    .glass{background:var(--panel);border:1px solid var(--border);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);box-shadow:var(--shadow);border-radius:16px;transition:transform .2s ease,box-shadow .2s ease;padding:24px}
+    .glass:hover{transform:translateY(-2px);box-shadow:0 14px 44px rgba(0,0,0,0.55)}
+    .glass-strong{background:var(--panel-strong);border:1px solid var(--border-strong);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);box-shadow:var(--shadow);border-radius:16px;padding:16px 24px}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+    .verdict-safe{color:var(--safe)} .verdict-review{color:var(--review)} .verdict-unsafe{color:var(--unsafe)} .verdict-block{color:var(--block)}
+    .sev-critical{color:var(--sev-critical)} .sev-high{color:var(--sev-high)} .sev-medium{color:var(--sev-medium)} .sev-low{color:var(--sev-low)} .sev-info{color:var(--sev-info)}
+    .pulse{animation:pulse 1.4s ease-in-out infinite} @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.15)}}
+    .screen{display:none} .screen.active{display:block;animation:fadein .25s ease}
+    @keyframes fadein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    input,select,textarea{background:rgba(0,0,0,0.4);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 14px;font-size:14px;transition:border-color .15s,box-shadow .15s}
+    input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(232,232,232,0.12)}
+    button.primary{background:linear-gradient(180deg,#f0f0f0,#cfcfcf);color:var(--accent-ink);border:1px solid var(--accent);font-weight:600;padding:10px 18px;border-radius:10px;cursor:pointer;transition:transform .1s,opacity .15s}
+    button.primary:hover{opacity:.92;transform:translateY(-1px)}
+    button.ghost{background:var(--panel);color:var(--text);border:1px solid var(--border);padding:10px 18px;border-radius:10px;cursor:pointer;backdrop-filter:var(--blur);transition:background .15s}
+    button.ghost:hover{background:var(--panel-strong)}
+    button.danger{background:linear-gradient(180deg,#ff6b6b,#ff3b3b);color:white;border:1px solid var(--block);font-weight:600;padding:10px 18px;border-radius:10px;cursor:pointer}
+    .dropzone{border:2px dashed var(--border-strong);border-radius:14px;padding:28px;text-align:center;background:rgba(255,255,255,0.02);transition:border-color .2s,background .2s}
+    .dropzone:hover{border-color:var(--accent);background:rgba(255,255,255,0.04)}
+    .toggle{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.03);cursor:pointer}
+    .toggle input{width:16px;height:16px}
+    .status-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+    .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,0.06);border:1px solid var(--border)}
+    .empty{text-align:center;padding:40px 20px;color:var(--muted)}
+    .toast{position:fixed;bottom:24px;right:24px;background:var(--panel-strong);border:1px solid var(--border-strong);border-radius:12px;padding:14px 18px;box-shadow:var(--shadow);backdrop-filter:var(--blur);z-index:100;animation:slidein .3s ease}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:60}
+    .modal{background:var(--panel-strong);border:1px solid var(--border-strong);border-radius:18px;padding:24px;max-width:520px;width:90%;box-shadow:var(--shadow)}
+    @keyframes slidein{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
+    .bar{height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden}
+    .bar > div{height:100%;border-radius:3px;transition:width .4s ease}
+    @media (prefers-reduced-transparency:reduce){.glass,.glass-strong{background:var(--panel-solid);backdrop-filter:none}}
+  </style>
+</head>
+<body>
+  <header class="glass-strong sticky top-0 z-30 mx-4 mt-4">
+    <div class="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-neutral-200 to-neutral-500 flex items-center justify-center font-bold text-black shadow-lg">dd</div>
+        <div>
+          <div class="font-semibold leading-tight">deepdive console</div>
+          <div class="text-xs text-[var(--muted)] flex items-center gap-2">
+            <span class="status-dot bg-[var(--safe)] pulse"></span>
+            <span id="connStatus">connecting…</span>
+          </div>
+        </div>
+      </div>
+      <nav class="flex items-center gap-1 text-sm">
+        <button data-nav="dashboard" class="navbtn px-3 py-1.5 rounded-lg bg-white/5 text-white">Dashboard</button>
+        <button data-nav="newscan" class="navbtn px-3 py-1.5 rounded-lg text-[var(--muted)] hover:bg-white/5">New scan</button>
+        <button data-nav="settings" class="navbtn px-3 py-1.5 rounded-lg text-[var(--muted)] hover:bg-white/5">Settings</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-6 py-6 space-y-8">
+
+    <!-- DASHBOARD -->
+    <section id="screen-dashboard" class="screen active space-y-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-3xl font-bold tracking-tight">Dashboard</h1>
+          <p class="text-[var(--muted)] text-sm mt-1">Recent scans, verdicts, and findings at a glance.</p>
+        </div>
+        <button data-nav="newscan" class="primary">+ New scan</button>
+      </div>
+
+      <div class="flex flex-wrap gap-3">
+        <input id="jobSearch" placeholder="Search jobs by target or id…" class="flex-1 min-w-[240px]" />
+        <select id="jobSort" class="w-44"><option value="newest">Sort: newest</option><option value="score">Sort: score desc</option><option value="verdict">Sort: verdict</option></select>
+        <select id="jobFilter" class="w-40"><option value="">All statuses</option><option value="Completed">Completed</option><option value="Running">Running</option><option value="Failed">Failed</option></select>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-8">
+        <div class="glass"><div class="text-xs text-[var(--muted)] uppercase tracking-wider">Total jobs</div><div class="text-3xl font-bold mt-3" id="statTotal">0</div></div>
+        <div class="glass"><div class="text-xs text-[var(--muted)] uppercase tracking-wider">Completed</div><div class="text-3xl font-bold mt-3" style="color:var(--safe)" id="statDone">0</div></div>
+        <div class="glass"><div class="text-xs text-[var(--muted)] uppercase tracking-wider">Unsafe / Block</div><div class="text-3xl font-bold mt-3" style="color:var(--unsafe)" id="statBad">0</div></div>
+        <div class="glass"><div class="text-xs text-[var(--muted)] uppercase tracking-wider">Running</div><div class="text-3xl font-bold mt-3" style="color:var(--review)" id="statRun">0</div></div>
+      </div>
+
+      <div class="glass overflow-hidden">
+        <div class="border-b border-[var(--border)] flex items-center justify-between" style="padding:16px 24px">
+          <h2 class="font-semibold text-lg">Recent jobs</h2>
+          <button id="refreshJobs" class="ghost text-xs">Refresh</button>
+        </div>
+        <table>
+          <thead><tr><th>ID</th><th>Target</th><th>Status</th><th>Verdict</th><th>Started</th><th></th></tr></thead>
+          <tbody id="jobsTableBody"></tbody>
+        </table>
+        <div id="jobsEmpty" class="empty" style="display:none">No scans yet. Start your first scan.</div>
+      </div>
+    </section>
+
+    <!-- NEW SCAN -->
+    <section id="screen-newscan" class="screen space-y-6">
+      <div class="max-w-4xl">
+        <h1 class="text-3xl font-bold tracking-tight mb-1">New scan</h1>
+        <p class="text-[var(--muted)] text-sm mb-6">Scan a local path, a remote repository, or upload an archive.</p>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button class="pill profileBtn" data-profile="quick" style="cursor:pointer">Quick</button>
+        <button class="pill profileBtn" data-profile="deep" style="cursor:pointer;background:rgba(255,255,255,0.12)">Deep</button>
+        <button class="pill profileBtn" data-profile="sandbox" style="cursor:pointer">Sandbox</button>
+        <button class="pill profileBtn" data-profile="custom" style="cursor:pointer">Custom</button>
+      </div>
+
+      <div class="grid lg:grid-cols-3 gap-8">
+        <div class="lg:col-span-2 space-y-6">
+          <div class="glass space-y-4">
+            <div>
+              <label class="block text-sm font-medium mb-1.5">Target</label>
+              <input id="targetInput" class="w-full mono text-sm" placeholder="C:\path\to\project  or  https://github.com/user/repo" />
+            </div>
+
+            <div class="dropzone" id="dropzone">
+              <div class="text-sm font-medium">Drop an archive here</div>
+              <div class="text-xs text-[var(--muted)] mt-1">.zip · .tar.gz · .7z · .rar</div>
+              <div class="bar mt-3" id="uploadBar" style="display:none"><div id="uploadProgress" style="width:0%;background:var(--accent)"></div></div>
+              <div class="text-xs text-[var(--muted)] mt-1" id="uploadLabel" style="display:none">uploading…</div>
+              <input type="file" id="fileInput" style="display:none" />
+              <button class="ghost text-xs mt-3" id="browseBtn">Browse files</button>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium mb-2">Scan options</label>
+              <div class="grid md:grid-cols-2 gap-2">
+                <label class="toggle"><input type="checkbox" id="optDeep" /> Deep (git history)</label>
+                <label class="toggle"><input type="checkbox" id="optSandbox" /> Sandbox execution</label>
+                <label class="toggle"><input type="checkbox" id="optOffline" checked /> Offline (no network)</label>
+                <label class="toggle"><input type="checkbox" id="optIntel" /> Intel feed matching</label>
+              </div>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-medium mb-1.5">Min severity (display)</label>
+                <select id="minSev" class="w-full mono text-sm">
+                  <option value="info">info (show all)</option>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high (high+ only)</option>
+                  <option value="critical">critical</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-sm font-medium mb-1.5">Fail on (exit code)</label>
+                <select id="failOn" class="w-full mono text-sm">
+                  <option value="">none</option>
+                  <option value="medium">medium+</option>
+                  <option value="high">high+</option>
+                  <option value="critical">critical</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium mb-1.5">Baseline (optional)</label>
+              <select id="baselineSelect" class="w-full mono text-sm"><option value="">None — no comparison</option></select>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium mb-2">Queued targets</label>
+              <div class="space-y-2" id="queueList">
+                <div class="card flex items-center justify-between text-sm">
+                  <span class="mono text-xs">C:\repo-one</span>
+                  <button class="ghost text-xs">Remove</button>
+                </div>
+              </div>
+              <button class="ghost text-xs mt-2" id="addQueueBtn">+ Add another target</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-6">
+          <div class="glass space-y-2">
+            <h3 class="font-semibold mb-2">Command preview</h3>
+            <pre class="text-xs" id="cmdPreview">deepdive scan "C:\path\to\project" \
+  --format json --offline</pre>
+            <p class="text-xs text-[var(--muted)] mt-2">This is the command that will run.</p>
+          </div>
+          <div class="glass space-y-2">
+            <button id="startScanBtn" class="primary w-full">Start scan</button>
+            <button class="ghost w-full" data-nav="dashboard">Cancel</button>
+          </div>
+          <div class="card text-xs text-[var(--muted)]">
+            <div class="font-medium text-[var(--text)] mb-1">Tips</div>
+            <ul class="space-y-1 list-disc list-inside">
+              <li>Use <span class="mono">--deep</span> for git history.</li>
+              <li>Enable sandbox to observe runtime behavior.</li>
+              <li>Offline mode uses the local cache only.</li>
+              <li>Saved profile: <span class="mono" id="profileLabel">Deep</span></li>
+            </ul>
+          </div>
+          <div class="card space-y-2">
+            <h3 class="font-semibold text-sm">Scheduled scan</h3>
+            <input placeholder="cron: 0 2 * * *" class="w-full mono text-xs" />
+            <button class="ghost text-xs w-full">Save schedule</button>
+          </div>
+        </div>
+      </div>
+      <div id="scanError" class="text-sm" style="color:var(--block)"></div>
+    </section>
+
+    <!-- JOB DETAIL -->
+    <section id="screen-job" class="screen space-y-6">
+      <div class="flex items-center justify-between mb-6">
+        <div>
+          <h1 class="text-2xl font-bold" id="jobTitle">Job #a1b2c3</h1>
+          <p class="text-[var(--muted)] text-sm mono mt-1" id="jobTarget">C:\Users\Tristan\Desktop\Project\deepdive</p>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button id="cancelJobBtn" class="danger text-sm">Cancel</button>
+          <button id="exportCsvBtn" class="ghost text-sm">Export CSV</button>
+          <button id="downloadJsonBtn" class="ghost text-sm">Download JSON</button>
+          <button class="ghost text-sm" data-nav="dashboard">Back</button>
+        </div>
+      </div>
+
+      <div class="grid md:grid-cols-3 gap-8 mb-2">
+        <div class="glass">
+          <div class="text-xs text-[var(--muted)] uppercase tracking-wider">Status</div>
+          <div class="text-2xl font-bold mt-2 flex items-center gap-2" id="jobStatus">Running <span class="pulse status-dot bg-[var(--review)]"></span></div>
+          <div class="bar mt-3"><div id="jobProgress" style="width:60%;background:var(--accent)"></div></div>
+        </div>
+        <div class="glass">
+          <div class="text-xs text-[var(--muted)] uppercase tracking-wider">Verdict</div>
+          <div class="text-3xl font-black mt-2 verdict-review" id="jobVerdict">REVIEW</div>
+        </div>
+        <div class="glass">
+          <div class="text-xs text-[var(--muted)] uppercase tracking-wider">Risk score</div>
+          <div class="text-3xl font-bold mt-2" id="jobScore">23</div>
+          <div class="text-xs text-[var(--muted)] mt-1">out of 100</div>
+        </div>
+      </div>
+
+      <div class="glass">
+        <h2 class="font-semibold mb-3 flex items-center gap-2">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+          Live output
+        </h2>
+        <pre id="jobLogs" class="h-64 overflow-auto text-xs">deepdive scan: C:\Users\Tristan\Desktop\Project\deepdive
+files scanned: 234
+...
+[HIGH] dangerous.exec-eval - ./src/utils.js
+  line 42: Use of eval()
+  > eval(userInput);</pre>
+      </div>
+
+      <div class="glass">
+        <h2 class="font-semibold mb-4">Severity distribution</h2>
+        <div class="space-y-2" id="sevChart">
+          <div class="flex items-center gap-3 text-sm"><div class="w-20 text-xs" style="color:var(--sev-critical)">Critical</div><div class="bar flex-1"><div style="width:0%;background:var(--sev-critical)"></div></div><div class="w-8 text-right text-xs text-[var(--muted)]">0</div></div>
+          <div class="flex items-center gap-3 text-sm"><div class="w-20 text-xs" style="color:var(--sev-high)">High</div><div class="bar flex-1"><div style="width:14%;background:var(--sev-high)"></div></div><div class="w-8 text-right text-xs text-[var(--muted)]">1</div></div>
+          <div class="flex items-center gap-3 text-sm"><div class="w-20 text-xs" style="color:var(--sev-medium)">Medium</div><div class="bar flex-1"><div style="width:43%;background:var(--sev-medium)"></div></div><div class="w-8 text-right text-xs text-[var(--muted)]">3</div></div>
+          <div class="flex items-center gap-3 text-sm"><div class="w-20 text-xs" style="color:var(--sev-low)">Low</div><div class="bar flex-1"><div style="width:71%;background:var(--sev-low)"></div></div><div class="w-8 text-right text-xs text-[var(--muted)]">5</div></div>
+          <div class="flex items-center gap-3 text-sm"><div class="w-20 text-xs" style="color:var(--sev-info)">Info</div><div class="bar flex-1"><div style="width:29%;background:var(--sev-info)"></div></div><div class="w-8 text-right text-xs text-[var(--muted)]">2</div></div>
+        </div>
+      </div>
+
+      <div class="glass overflow-hidden">
+        <div class="border-b border-[var(--border)] flex items-center justify-between" style="padding:16px 24px">
+          <h2 class="font-semibold">Findings</h2>
+          <input id="findingFilter" placeholder="filter rule / path…" class="text-xs" />
+        </div>
+        <table>
+          <thead><tr><th>Severity</th><th>Rule</th><th>Location</th><th>Message</th><th>Conf.</th><th></th></tr></thead>
+          <tbody id="findingsBody">
+            <tr>
+              <td class="sev-high font-bold text-xs">HIGH</td>
+              <td class="mono text-xs">dangerous.exec-eval</td>
+              <td class="mono text-xs">./src/utils.js:42</td>
+              <td class="text-sm">Use of eval()</td>
+              <td class="text-[var(--muted)] text-xs">0.70</td>
+              <td><button class="text-[var(--accent)] hover:underline text-xs" data-open-drawer>details</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-8">
+        <div class="glass">
+          <h3 class="font-semibold mb-2">New findings (2)</h3>
+          <ul class="space-y-1 text-xs mono">
+            <li class="sev-high">+ dangerous.exec-eval · ./src/utils.js:42</li>
+            <li class="sev-medium">+ secrets.generic-api-key · ./config/prod.json:15</li>
+          </ul>
+        </div>
+        <div class="glass">
+          <h3 class="font-semibold mb-2">Resolved (1)</h3>
+          <ul class="space-y-1 text-xs mono">
+            <li style="color:var(--safe)">- dangerous.child-process · ./old.js:10</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="glass">
+        <h2 class="font-semibold mb-3">Sandbox report</h2>
+        <div class="grid md:grid-cols-4 gap-3 text-sm mb-3">
+          <div><div class="text-xs text-[var(--muted)]">Exit code</div><div class="mono mt-1">0</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Duration</div><div class="mono mt-1">4.2s</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Files created</div><div class="mono mt-1">3</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Network indicators</div><div class="mono mt-1" style="color:var(--unsafe)">2</div></div>
+        </div>
+        <details class="text-sm">
+          <summary class="cursor-pointer text-[var(--accent)]">Show stdout / stderr / process tree</summary>
+          <pre class="mt-3 max-h-48 overflow-auto text-xs">[sandbox] backend: windows-native
+[sandbox] policy: network=blocked
+[sandbox] files created: 3
+  C:\...\tmp\payload.dll
+[sandbox] network indicators: 2
+  185.220.101.45:443 (TLS)</pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="screen-settings" class="screen space-y-6">
+      <div class="max-w-3xl">
+        <h1 class="text-3xl font-bold tracking-tight mb-1">Settings</h1>
+        <p class="text-[var(--muted)] text-sm mb-6">Configure the local web console instance.</p>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-8">
+        <div class="glass space-y-4">
+          <h2 class="font-semibold text-lg">Connection</h2>
+          <div><label class="block text-sm font-medium mb-1.5">Bind host</label><input value="127.0.0.1" class="w-full" /></div>
+          <div><label class="block text-sm font-medium mb-1.5">Port</label><input value="8787" class="w-full" /></div>
+          <div class="flex items-center gap-2 text-sm"><span class="status-dot bg-[var(--safe)]"></span><span>Server running · 127.0.0.1:8787</span></div>
+          <button class="ghost w-full">Apply & restart</button>
+        </div>
+
+        <div class="glass space-y-4">
+          <h2 class="font-semibold text-lg">Authentication</h2>
+          <div><label class="block text-sm font-medium mb-1.5">Bearer token</label><input placeholder="leave empty for localhost-only" class="w-full mono" /></div>
+          <p class="text-xs text-[var(--muted)]">When set, all API requests require <span class="mono">Authorization: Bearer &lt;token&gt;</span>.</p>
+          <button class="primary w-full">Save token</button>
+        </div>
+
+        <div class="glass space-y-4">
+          <h2 class="font-semibold text-lg">Retention</h2>
+          <div><label class="block text-sm font-medium mb-1.5">Job retention (days)</label><input value="30" class="w-full" /></div>
+          <div><label class="block text-sm font-medium mb-1.5">Max in-memory jobs</label><input value="100" class="w-full" /></div>
+          <button class="ghost w-full">Save</button>
+        </div>
+
+        <div class="glass space-y-4">
+          <h2 class="font-semibold text-lg">Appearance</h2>
+          <label class="toggle"><input type="checkbox" checked /> Glassmorphism</label>
+          <label class="toggle"><input type="checkbox" checked /> Reduced motion</label>
+        </div>
+
+        <div class="glass space-y-4 md:col-span-2">
+          <h2 class="font-semibold text-lg">Notifications</h2>
+          <div><label class="block text-sm font-medium mb-1.5">Webhook URL (on completion)</label><input placeholder="http://localhost:9000/hook" class="w-full mono" /></div>
+          <button class="ghost w-full">Save webhook</button>
+        </div>
+
+        <div class="glass space-y-4 md:col-span-2">
+          <h2 class="font-semibold text-lg">Keyboard shortcuts</h2>
+          <div class="grid md:grid-cols-2 gap-2 text-sm">
+            <div class="flex justify-between"><span>New scan</span><span class="kbd">N</span></div>
+            <div class="flex justify-between"><span>Search jobs</span><span class="kbd">/</span></div>
+            <div class="flex justify-between"><span>Go back</span><span class="kbd">Esc</span></div>
+            <div class="flex justify-between"><span>Refresh</span><span class="kbd">R</span></div>
+          </div>
+        </div>
+
+        <div class="glass space-y-4 md:col-span-2 border border-[var(--block)]/30">
+          <h2 class="font-semibold text-lg" style="color:var(--block)">Danger zone</h2>
+          <p class="text-xs text-[var(--muted)]">Stop the server and exit. Active scans will be cancelled.</p>
+          <div class="flex gap-3">
+            <button id="shutdownBtn" class="danger flex-1">Shutdown server</button>
+            <button class="ghost flex-1">Clear all jobs</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- finding detail modal -->
+  <div id="drawer" class="modal-backdrop" style="display:none">
+    <div class="modal">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-semibold text-lg">Finding details</h2>
+        <button class="ghost text-xs" id="closeDrawer">Close</button>
+      </div>
+    <div class="space-y-3 text-sm">
+      <div><div class="text-xs text-[var(--muted)]">Rule</div><div class="mono mt-1">dangerous.exec-eval</div></div>
+      <div><div class="text-xs text-[var(--muted)]">Severity</div><div class="sev-high mt-1">HIGH (0.70)</div></div>
+      <div><div class="text-xs text-[var(--muted)]">Location</div><div class="mono mt-1">./src/utils.js:42</div></div>
+      <div><div class="text-xs text-[var(--muted)]">Message</div><div class="mt-1">Use of eval()</div></div>
+      <div><div class="text-xs text-[var(--muted)]">Snippet</div><pre class="mt-1 text-xs">eval(userInput);</pre></div>
+      <div><div class="text-xs text-[var(--muted)]">Tags</div><div class="mt-1 flex gap-1"><span class="pill">dangerous-api</span><span class="pill">js</span></div></div>
+    </div>
+    </div>
+  </div>
+
+  <!-- toast -->
+  <div id="toast" class="toast" style="display:none">Scan completed: REVIEW (score 23)</div>
+
+  <script>
+    const $ = (s)=>document.querySelector(s);
+    const screens = ['dashboard','newscan','job','settings'];
+    function show(name){ screens.forEach(s=>$('#screen-'+s).classList.toggle('active', s===name)); if(name==='newscan') loadBaselineOptions(); if(name==='dashboard') loadJobs(); }
+    document.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.nav)));
+    document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>show('job')));
+    document.querySelectorAll('[data-open-drawer]').forEach(b=>b.addEventListener('click',()=>$('#drawer').style.display='block'));
+    $('#closeDrawer').addEventListener('click',()=>$('#drawer').style.display='none');
+
+    const API = '';
+    let currentJob = null;
+    let pollTimer = null;
+    let allFindings = [];
+
+    async function api(path, opts){
+      opts = opts || {};
+      opts.headers = opts.headers || {};
+      const t = localStorage.getItem('dd_token');
+      if(t) opts.headers['Authorization'] = 'Bearer '+t;
+      const r = await fetch(API+path, opts);
+      if(!r.ok) throw new Error(await r.text());
+      return r.json();
+    }
+    function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+    async function loadBaselineOptions(){
+      try {
+        const data = await api('/api/jobs');
+        const sel = $('#baselineSelect');
+        const cur = sel.value;
+        sel.innerHTML = '<option value="">None — no comparison</option>';
+        (data.jobs||[]).filter(j=>j.status==='Completed').forEach(j=>{
+          const o = document.createElement('option');
+          o.value = j.id; o.textContent = j.id + ' — ' + j.target;
+          sel.appendChild(o);
+        });
+        sel.value = cur;
+      } catch(e){}
+    }
+
+    async function loadJobs(){
+      try {
+        const data = await api('/api/jobs');
+        const tbody = $('#jobsTableBody');
+        tbody.innerHTML = '';
+        const jobs = data.jobs||[];
+        $('#statTotal').textContent = jobs.length;
+        $('#statDone').textContent = jobs.filter(j=>j.status==='Completed').length;
+        $('#statBad').textContent = jobs.filter(j=>j.verdict==='UNSAFE'||j.verdict==='BLOCK').length;
+        $('#statRun').textContent = jobs.filter(j=>j.status==='Running'||j.status==='Queued').length;
+        // search/sort/filter
+        const q = ($('#jobSearch').value||'').toLowerCase();
+        const sort = $('#jobSort').value;
+        const filt = $('#jobFilter').value;
+        let list = jobs.filter(j => !q || (j.target+j.id).toLowerCase().includes(q));
+        if(filt) list = list.filter(j=>j.status===filt);
+        if(sort==='score') list.sort((a,b)=>(b.report?.risk_score||0)-(a.report?.risk_score||0));
+        else if(sort==='verdict') list.sort((a,b)=>String(a.verdict).localeCompare(String(b.verdict)));
+        else list.sort((a,b)=>String(b.started_at).localeCompare(String(a.started_at)));
+        list.forEach(j=>{
+          const tr = document.createElement('tr');
+          const v = j.verdict || '—';
+          const vcls = v==='SAFE'?'verdict-safe':v==='REVIEW'?'verdict-review':v==='UNSAFE'?'verdict-unsafe':v==='BLOCK'?'verdict-block':'';
+          const statusColor = j.status==='Completed'?'var(--safe)':j.status==='Running'?'var(--review)':j.status==='Failed'?'var(--unsafe)':'var(--muted)';
+          tr.innerHTML = `<td class="mono text-xs">${esc(j.id)}</td>
+            <td class="mono text-xs">${esc(j.target)}</td>
+            <td><span style="color:${statusColor}" class="flex items-center gap-1.5 text-sm"><span class="status-dot" style="background:${statusColor}"></span>${esc(j.status)}</span></td>
+            <td class="${vcls} font-bold">${esc(v)}</td>
+            <td class="text-[var(--muted)] text-xs">${esc(j.started_at)}</td>
+            <td><button class="text-[var(--accent)] hover:underline text-sm" data-open="${esc(j.id)}">view →</button></td>`;
+          tbody.appendChild(tr);
+        });
+        document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openJob(b.dataset.open)));
+        $('#connStatus').textContent = 'connected';
+        $('#jobsEmpty').style.display = list.length ? 'none' : 'block';
+      } catch(e){ $('#connStatus').textContent = 'disconnected'; }
+    }
+
+    async function startScan(){
+      $('#scanError').textContent = '';
+      const target = $('#targetInput').value.trim();
+      if(!target){ $('#scanError').textContent='Target required'; return; }
+      const body = {
+        target,
+        deep: $('#optDeep').checked,
+        sandbox: $('#optSandbox').checked,
+        offline: $('#optOffline').checked,
+        intel: $('#optIntel').checked,
+        min_severity: $('#minSev').value,
+        fail_on: $('#failOn').value,
+        baseline_job: $('#baselineSelect').value || null,
+      };
+      try {
+        const r = await api('/api/scan', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+        showToast('Scan started');
+        openJob(r.job_id);
+      } catch(e){ $('#scanError').textContent = e.message; }
+    }
+    $('#startScanBtn').addEventListener('click', startScan);
+    $('#refreshJobs').addEventListener('click', loadJobs);
+    $('#jobSearch').addEventListener('input', loadJobs);
+    $('#jobSort').addEventListener('change', loadJobs);
+    $('#jobFilter').addEventListener('change', loadJobs);
+    $('#shutdownBtn').addEventListener('click', async ()=>{ if(confirm('Shut down the server?')) { try { await fetch('/api/shutdown',{method:'POST'}); } catch(e){} alert('Server shutting down'); } });
+    $('#tokenBtn')?.addEventListener('click', ()=>{ const t = prompt('Enter bearer token (blank to clear):', localStorage.getItem('dd_token')||''); if(t===null) return; if(t.trim()==='') localStorage.removeItem('dd_token'); else localStorage.setItem('dd_token', t.trim()); });
+
+    function openJob(id){
+      currentJob = id;
+      show('job');
+      $('#jobTitle').textContent = 'Job '+id;
+      allFindings = [];
+      if(pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(()=>pollJob(id), 1000);
+      pollJob(id);
+    }
+
+    async function pollJob(id){
+      try {
+        const j = await api('/api/jobs/'+id);
+        $('#jobTarget').textContent = j.target;
+        $('#jobStatus').textContent = j.status;
+        $('#jobVerdict').textContent = j.report ? j.report.verdict : '—';
+        $('#jobVerdict').className = 'text-3xl font-black mt-2 ' + (j.report ? ('verdict-'+j.report.verdict.toLowerCase()) : '');
+        $('#jobScore').textContent = j.report ? j.report.risk_score : '—';
+        $('#jobLogs').textContent = (j.logs||[]).join('\n');
+        $('#jobLogs').scrollTop = $('#jobLogs').scrollHeight;
+        const pb = $('#jobProgress');
+        if(j.status==='Running' || j.status==='Queued') pb.style.width = '60%';
+        else if(j.status==='Completed') pb.style.width = '100%';
+        else pb.style.width = '0%';
+
+        // cancel button
+        $('#cancelJobBtn').onclick = async ()=>{ await fetch('/api/jobs/'+id, {method:'DELETE', headers:{'Authorization':'Bearer '+(localStorage.getItem('dd_token')||'')}}); };
+
+        if(j.report){
+          const counts = {Critical:0,High:0,Medium:0,Low:0,Info:0};
+          (j.report.findings||[]).forEach(f=>{ if(counts[f.severity]!==undefined) counts[f.severity]++; });
+          const total = (j.report.findings||[]).length || 1;
+          const colors = {Critical:'var(--sev-critical)',High:'var(--sev-high)',Medium:'var(--sev-medium)',Low:'var(--sev-low)',Info:'var(--sev-info)'};
+          $('#sevChart').innerHTML = Object.keys(counts).map(k=>{
+            const c = counts[k];
+            const pct = Math.round(c/total*100);
+            return `<div class="flex items-center gap-3 text-sm">
+              <div class="w-20 text-xs" style="color:${colors[k]}">${k}</div>
+              <div class="bar flex-1"><div style="width:${pct}%;background:${colors[k]}"></div></div>
+              <div class="w-8 text-right text-xs text-[var(--muted)]">${c}</div>
+            </div>`;
+          }).join('');
+
+          allFindings = j.report.findings||[];
+          renderFindings(allFindings);
+          $('#findingsWrap').style.display = '';
+
+          if(j.report.sandbox){
+            const s = j.report.sandbox;
+            $('#sandboxWrap').style.display = '';
+            $('#sbExit').textContent = s.exit_code ?? '—';
+            $('#sbDur').textContent = (s.duration_ms||0)+' ms';
+            $('#sbFiles').textContent = (s.files_created||[]).length;
+            $('#sbNet').textContent = (s.network_indicators||[]).length;
+            $('#sbDetail').textContent = (s.stdout||'') + (s.stderr? '\n[stderr]\n'+s.stderr : '');
+          }
+
+          // export csv
+          $('#exportCsvBtn').onclick = ()=>exportCsv(j.report.findings||[], id);
+        }
+        if(j.status === 'Completed' || j.status === 'Failed' || j.status === 'Cancelled'){
+          clearInterval(pollTimer); pollTimer = null;
+          $('#downloadJsonBtn').onclick = ()=> {
+            const blob = new Blob([JSON.stringify(j.report,null,2)], {type:'application/json'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = id+'.json'; a.click();
+          };
+          showToast('Scan '+j.status+': '+(j.report?j.report.verdict:'')+' (score '+(j.report?j.report.risk_score:'')+')');
+        }
+      } catch(e){ console.error(e); }
+    }
+
+    function renderFindings(list){
+      const q = ($('#findingFilter')?.value||'').toLowerCase();
+      const tbody = $('#findingsBody');
+      tbody.innerHTML = '';
+      list.filter(f => !q || (f.rule+f.location.path+f.message).toLowerCase().includes(q))
+        .forEach(f=>{
+          const tr = document.createElement('tr');
+          const sev = (f.severity||'').toLowerCase();
+          tr.innerHTML = `<td class="sev-${sev} font-bold text-xs">${esc(f.severity)}</td>
+            <td class="mono text-xs">${esc(f.rule)}</td>
+            <td class="mono text-xs">${esc(f.location.path)}:${esc(f.location.line||'')}</td>
+            <td class="text-sm">${esc(f.message)}</td>
+            <td class="text-[var(--muted)] text-xs">${esc(f.confidence)}</td>
+            <td><button class="text-[var(--accent)] hover:underline text-xs" data-open-drawer>details</button></td>`;
+          tbody.appendChild(tr);
+        });
+      document.querySelectorAll('[data-open-drawer]').forEach(b=>b.addEventListener('click',()=>$('#drawer').style.display='block'));
+    }
+    $('#findingFilter')?.addEventListener('input', ()=>renderFindings(allFindings));
+
+    function exportCsv(findings, id){
+      const rows = [['severity','rule','path','line','message','confidence']];
+      findings.forEach(f=>rows.push([f.severity,f.rule,f.location.path,f.location.line||'',f.message,f.confidence]));
+      const csv = rows.map(r=>r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], {type:'text/csv'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = id+'.csv'; a.click();
+    }
+
+    function showToast(msg){
+      const t = $('#toast'); t.textContent = msg; t.style.display='block';
+      setTimeout(()=>t.style.display='none', 4000);
+    }
+
+    // profile presets
+    document.querySelectorAll('.profileBtn').forEach(b=>b.addEventListener('click',()=>{
+      document.querySelectorAll('.profileBtn').forEach(x=>x.style.background='');
+      b.style.background='rgba(255,255,255,0.12)';
+      const p = b.dataset.profile;
+      $('#profileLabel').textContent = p.charAt(0).toUpperCase()+p.slice(1);
+      if(p==='quick'){ $('#optDeep').checked=false; $('#optSandbox').checked=false; }
+      if(p==='deep'){ $('#optDeep').checked=true; $('#optSandbox').checked=false; }
+      if(p==='sandbox'){ $('#optDeep').checked=true; $('#optSandbox').checked=true; }
+    }));
+
+    // initial
+    loadJobs();
+    setInterval(loadJobs, 5000);
+  </script>
+</body>
+</html>

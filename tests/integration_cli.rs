@@ -22,7 +22,7 @@ fn scan_secret_dir_is_blocked() {
     let dir = TempDir::new().unwrap();
     std::fs::write(
         dir.path().join("a.js"),
-        "const key = 'AKIAIOSFODNN7EXAMPLE';",
+        "const key = 'AKIAQ7F2W9X4T8Z6P5K3';",
     )
     .unwrap();
     deepdive()
@@ -85,7 +85,7 @@ fn fail_on_threshold_controls_exit_code() {
     let dir = TempDir::new().unwrap();
     std::fs::write(
         dir.path().join("a.js"),
-        "const key = 'AKIAIOSFODNN7EXAMPLE';",
+        "const key = 'AKIAQ7F2W9X4T8Z6P5K3';",
     )
     .unwrap();
     std::fs::write(
@@ -109,7 +109,7 @@ fn project_allowlist_suppresses_findings() {
     let dir = TempDir::new().unwrap();
     std::fs::write(
         dir.path().join("a.js"),
-        "const key = 'AKIAIOSFODNN7EXAMPLE';",
+        "const key = 'AKIAQ7F2W9X4T8Z6P5K3';",
     )
     .unwrap();
     std::fs::write(

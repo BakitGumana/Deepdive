@@ -4,8 +4,10 @@
 
 If you discover a security vulnerability in deepdive, please report it responsibly:
 
-- Email: (add contact) or open a private security advisory on GitHub.
-- Do not open a public issue for security vulnerabilities.
+- **Email**: ryukisha788@gmail.com
+- Or open a private security advisory on GitHub: https://github.com/IloveSinigang666/DEEPDIVE/security/advisories/new
+
+Please do not open a public issue for security vulnerabilities. Include steps to reproduce, affected version/commit, and any relevant proof-of-concept details.
 
 We aim to acknowledge reports within 72 hours and provide a fix within 30 days.
 
@@ -16,5 +18,9 @@ We aim to acknowledge reports within 72 hours and provide a fix within 30 days.
 
 ## Out of scope
 
-- Malware samples themselves (deepdive is a scanner, not a malware repository).
+- Malware samples themselves (deepdive is a defensive scanner, not a malware repository).
 - Vulnerabilities in scanned third-party code.
+
+## Responsible use
+
+deepdive is intended for defensive security research and authorized assessment of code, binaries, and repositories that you own or have explicit permission to test. Do not use this project to target systems without authorization. The repository contains no malware samples, exploit payloads, or credential-theft tools; test fixtures use only synthetic placeholder values.

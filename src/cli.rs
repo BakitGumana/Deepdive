@@ -12,7 +12,7 @@ use crate::engine;
 )]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Commands,
+    pub command: Option<Commands>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -159,6 +159,22 @@ pub enum Commands {
     },
     /// Print version.
     Version,
+    /// Start the local web console.
+    #[cfg(feature = "web")]
+    Web {
+        /// Host to bind.
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Port to bind.
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+        /// Optional bearer token for API access.
+        #[arg(long)]
+        token: Option<String>,
+        /// Allow binding to non-loopback addresses.
+        #[arg(long)]
+        allow_remote: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -196,7 +212,23 @@ pub enum SandboxAction {
 
 impl Cli {
     pub fn run(self) -> Result<()> {
-        match self.command {
+        let command = self.command.unwrap_or_else(|| {
+            #[cfg(feature = "web")]
+            {
+                Commands::Web {
+                    host: "127.0.0.1".to_string(),
+                    port: 8787,
+                    token: None,
+                    allow_remote: false,
+                }
+            }
+            #[cfg(not(feature = "web"))]
+            {
+                // No subcommand and no web feature: print help by exiting with usage.
+                std::process::exit(2);
+            }
+        });
+        match command {
             Commands::Scan { path, opts } => {
                 let code = engine::execute(&path, &engine::Options::from(&opts))?;
                 std::process::exit(code);
@@ -258,6 +290,20 @@ impl Cli {
             }
             Commands::Version => {
                 println!("deepdive {}", env!("CARGO_PKG_VERSION"));
+                Ok(())
+            }
+            #[cfg(feature = "web")]
+            Commands::Web {
+                host,
+                port,
+                token,
+                allow_remote,
+            } => {
+                if !allow_remote && host != "127.0.0.1" && host != "localhost" {
+                    anyhow::bail!("refusing to bind to non-loopback host without --allow-remote");
+                }
+                let rt = tokio::runtime::Runtime::new()?;
+                rt.block_on(crate::web::serve(&host, port, token))?;
                 Ok(())
             }
         }

@@ -53,7 +53,7 @@ pub fn render(findings: &[Finding], files_scanned: usize, tool_version: &str) ->
                 "driver": {
                     "name": "deepdive",
                     "version": tool_version,
-                    "informationUri": "https://github.com/tant28403-svg/deepdive",
+                    "informationUri": "https://github.com/IloveSinigang666/DEEPDIVE",
                     "rules": rules
                 }
             },

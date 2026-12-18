@@ -7,6 +7,8 @@ mod reporting;
 mod risk;
 mod sandbox;
 mod types;
+#[cfg(feature = "web")]
+mod web;
 
 use anyhow::Result;
 use clap::Parser;

@@ -21,16 +21,19 @@ fn rules() -> &'static [Rule] {
                 "eval of decoded payload",
             ),
             (
+                // A single `String.fromCharCode(92)` is a common portable
+                // path-separator idiom, not obfuscation. Require several codes
+                // (or a long array/`atob`-style payload) before flagging.
                 "obfuscation.fromcharcode",
-                r"(?i)fromCharCode",
+                r"(?i)fromCharCode\s*\(\s*\d+\s*(?:,\s*\d+\s*){2,}",
                 Severity::High,
                 "Character-code reconstruction",
             ),
             (
                 "obfuscation.string-concat",
-                r"(?i)String\.fromCharCode",
+                r#"(?i)(?:['"][^'"\n]{0,80}['"]\s*\+\s*){3,}['"][^'"\n]{0,80}['"]"#,
                 Severity::High,
-                "String reconstruction",
+                "Long string-concat chain",
             ),
             (
                 "obfuscation.hex-escape",

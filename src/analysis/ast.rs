@@ -221,6 +221,35 @@ fn push_taint(
     });
 }
 
+/// Text of the first `max` positional arguments of a call, excluding keyword
+/// arguments such as `env=...` / `{ cwd, env }`. This lets us distinguish
+/// "user input reaches the command" from "user input is only in options".
+fn positional_args_text(call: tree_sitter::Node, content: &str, max: usize) -> Option<String> {
+    let args = call.child_by_field_name("arguments")?;
+    let mut parts: Vec<String> = Vec::new();
+    let mut cursor = args.walk();
+    for child in args.children(&mut cursor) {
+        if !child.is_named() {
+            continue;
+        }
+        // Python keyword arguments and JS object properties are not argv.
+        if matches!(child.kind(), "keyword_argument" | "pair" | "comment") {
+            continue;
+        }
+        if parts.len() >= max {
+            break;
+        }
+        if let Ok(text) = child.utf8_text(content.as_bytes()) {
+            parts.push(text.to_string());
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(", "))
+    }
+}
+
 fn simple_identifier(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -279,7 +308,28 @@ fn walk_js(
     if node.kind() == "call_expression" {
         if let Some(func) = node.child_by_field_name("function") {
             let func_text = func.utf8_text(content.as_bytes()).unwrap_or("");
-            let dangerous = func_text == "eval" || js_process_call(func_text, has_process_api);
+            // Only report a process launch when it is actually risky: a bare
+            // eval/Function, `shell: true`, or user-controlled arguments.
+            // Constant-argv `execFile(bin, [...])` is not a finding.
+            let bare_danger = func_text == "eval" || func_text == "Function";
+            let args_text = node
+                .child_by_field_name("arguments")
+                .and_then(|a| a.utf8_text(content.as_bytes()).ok())
+                .unwrap_or("");
+            let command_text = positional_args_text(node, content, 2).unwrap_or_default();
+            let shell_invocation = args_text.contains("shell")
+                || func_text == "exec"
+                || func_text == "execSync"
+                || func_text.ends_with(".exec")
+                || func_text.ends_with(".execSync");
+            let risky_args = shell_invocation
+                || tainted_by(&command_text, taint).is_some()
+                || source_in(&command_text, JS_SOURCES).is_some();
+            let dangerous = if bare_danger {
+                true
+            } else {
+                js_process_call(func_text, has_process_api) && risky_args
+            };
             if dangerous {
                 let row = node.start_position().row + 1;
                 out.push(Finding {
@@ -301,12 +351,21 @@ fn walk_js(
                     tags: vec!["ast".to_string(), "javascript".to_string()],
                 });
             }
-            if let (Some(sink_desc), Some(args)) =
-                (js_sink(func_text, has_process_api), node.child_by_field_name("arguments"))
-            {
-                let args_text = args.utf8_text(content.as_bytes()).unwrap_or("");
+            if let (Some(sink_desc), Some(args)) = (
+                js_sink(func_text, has_process_api),
+                node.child_by_field_name("arguments"),
+            ) {
+                // Only user input in command/argv is a sink. Options objects
+                // with `env` or `cwd` are not command injection.
+                let args_text = positional_args_text(node, content, 2)
+                    .or_else(|| {
+                        args.utf8_text(content.as_bytes())
+                            .ok()
+                            .map(|s| s.to_string())
+                    })
+                    .unwrap_or_default();
                 if let Some(source) =
-                    tainted_by(args_text, taint).or_else(|| source_in(args_text, JS_SOURCES))
+                    tainted_by(&args_text, taint).or_else(|| source_in(&args_text, JS_SOURCES))
                 {
                     push_taint(
                         out,
@@ -320,31 +379,8 @@ fn walk_js(
                     );
                 }
             }
-            // child_process require
-            if func_text.contains("require") {
-                // check arguments
-                if let Some(args) = node.child_by_field_name("arguments") {
-                    let t = args.utf8_text(content.as_bytes()).unwrap_or("");
-                    if t.contains("child_process") {
-                        let row = node.start_position().row + 1;
-                        out.push(Finding {
-                            id: format!("ast.js-child-process-{}-{}", path_str, row),
-                            severity: Severity::High,
-                            confidence: 0.9,
-                            rule: "ast.js-child-process".to_string(),
-                            category: "ast".to_string(),
-                            location: Location {
-                                path: path_str.to_string(),
-                                line: Some(row),
-                                column: Some(node.start_position().column + 1),
-                            },
-                            message: "AST: require('child_process')".to_string(),
-                            snippet: Some(t.chars().take(120).collect()),
-                            tags: vec!["ast".to_string(), "javascript".to_string()],
-                        });
-                    }
-                }
-            }
+            // Note: importing/requiring `child_process` is only a capability,
+            // not a vulnerability. Dangerous *calls* are reported above.
         }
     }
     // Recurse.
@@ -370,23 +406,55 @@ fn scan_python(path: &Path, content: &str) -> Vec<Finding> {
     out
 }
 
+/// True only when a Python call actually launches a process or runs code.
+/// `server.run(...)`, `asyncio.run(...)`, `platform.system()`,
+/// `subprocess.CompletedProcess(...)`, `subprocess.TimeoutExpired(...)`, and
+/// Neo4j `session.run(...)` are matches/constructors, not command execution.
+fn py_process_call(func: &str) -> bool {
+    const PROCESS_METHODS: &[&str] = &[
+        "run",
+        "call",
+        "check_call",
+        "check_output",
+        "Popen",
+        "system",
+        "popen",
+        "spawn",
+    ];
+    const BARE: &[&str] = &["eval", "exec", "compile", "system", "popen", "spawn"];
+    let (receiver, property) = callee_parts(func);
+    if BARE.contains(&property) && receiver.is_none() {
+        return true;
+    }
+    if !PROCESS_METHODS.contains(&property) {
+        return false;
+    }
+    // Non-executing subprocess helpers (constructors and result types).
+    if receiver.is_some() && receiver.unwrap().contains("subprocess") {
+        return !matches!(property, "CompletedProcess" | "TimeoutExpired");
+    }
+    match receiver {
+        Some(receiver) => {
+            let lower = receiver.to_ascii_lowercase();
+            lower.contains("subprocess")
+                || lower == "os"
+                || lower == "sp"
+                || lower == "_sp"
+                || lower.ends_with("_sp")
+                || lower.ends_with("subprocess")
+        }
+        None => false,
+    }
+}
+
 fn py_sink(func: &str) -> Option<&'static str> {
     if matches!(func, "eval" | "exec" | "compile") {
         return Some("code injection");
     }
-    if func.ends_with(".system")
-        || func.ends_with(".popen")
-        || func.ends_with(".execv")
-        || func.ends_with(".execvp")
-        || func.ends_with(".execve")
-        || func == "system"
-        || func == "popen"
-        || func.contains("subprocess")
-    {
+    if py_process_call(func) {
         return Some("command injection");
     }
     if func.ends_with("pickle.loads")
-        || func.ends_with(".loads")
         || func.ends_with("yaml.load")
         || func.ends_with("marshal.loads")
     {
@@ -431,15 +499,28 @@ fn walk_py(
     if node.kind() == "call" {
         if let Some(func) = node.child_by_field_name("function") {
             let func_text = func.utf8_text(content.as_bytes()).unwrap_or("");
-            let dangerous = matches!(
+            // Only report a process launch when it is actually risky: a bare
+            // eval/exec/compile, `shell=True`, or user-controlled arguments.
+            // Constant-argv `subprocess.run([...])` is not a finding.
+            let bare_danger = matches!(
                 func_text,
                 "eval" | "exec" | "compile" | "system" | "popen" | "spawn"
-            ) || func_text.ends_with(".system")
-                || func_text.ends_with(".popen")
-                || func_text.ends_with(".call")
-                || func_text.ends_with(".run")
-                || func_text.ends_with(".Popen")
-                || func_text.contains("subprocess");
+            );
+            let args_text = node
+                .child_by_field_name("arguments")
+                .and_then(|a| a.utf8_text(content.as_bytes()).ok())
+                .unwrap_or("");
+            let shell_invocation = args_text.contains("shell")
+                || matches!(func_text, "system" | "popen")
+                || func_text.ends_with(".system")
+                || func_text.ends_with(".popen");
+            let dangerous = if bare_danger {
+                true
+            } else {
+                // `subprocess.run([...])` with an argv list is not shell
+                // injection. Only `shell=True` / `os.system` / `os.popen` are.
+                py_process_call(func_text) && shell_invocation
+            };
             if dangerous {
                 let row = node.start_position().row + 1;
                 out.push(Finding {
@@ -464,10 +545,27 @@ fn walk_py(
             if let (Some(sink_desc), Some(args)) =
                 (py_sink(func_text), node.child_by_field_name("arguments"))
             {
-                let args_text = args.utf8_text(content.as_bytes()).unwrap_or("");
-                if let Some(source) =
-                    tainted_by(args_text, taint).or_else(|| source_in(args_text, PY_SOURCES))
-                {
+                // Only user input in the command/argv is a sink. `env=...`,
+                // `cwd=...`, and other options are not command injection.
+                // List-argv subprocess calls are not shell injection either;
+                // only `shell=True` / `os.system` / `os.popen` are.
+                let argv_text = positional_args_text(node, content, 1)
+                    .or_else(|| {
+                        args.utf8_text(content.as_bytes())
+                            .ok()
+                            .map(|s| s.to_string())
+                    })
+                    .unwrap_or_default();
+                let command_injection = sink_desc == "command injection";
+                let shell_invocation = args_text.contains("shell")
+                    || matches!(func_text, "system" | "popen")
+                    || func_text.ends_with(".system")
+                    || func_text.ends_with(".popen");
+                let relevant = !command_injection || shell_invocation;
+                if let (true, Some(source)) = (
+                    relevant,
+                    tainted_by(&argv_text, taint).or_else(|| source_in(&argv_text, PY_SOURCES)),
+                ) {
                     push_taint(
                         out, path_str, node, content, "python", sink_desc, func_text, &source,
                     );

@@ -114,10 +114,26 @@ fn keeps_spawn_call(line: &str, has_process_api: bool) -> bool {
     keeps_process_call(line, has_process_api, ".spawn")
 }
 
+/// Drop matches that are inside a comment or a documentation string.
+fn not_comment(line: &str, _has_process_api: bool) -> bool {
+    let t = line.trim_start();
+    !(t.starts_with('#') || t.starts_with("//") || t.starts_with("/*") || t.starts_with('*'))
+}
+
+/// `platform.system()` is a platform query, not a shell call.
+fn keeps_system_call(line: &str, _has_process_api: bool) -> bool {
+    if !not_comment(line, false) {
+        return false;
+    }
+    !line.to_ascii_lowercase().contains("platform.system")
+}
+
 fn keep_filter(id: &str) -> Option<fn(&str, bool) -> bool> {
     match id {
         "dangerous.exec-call" => Some(keeps_exec_call),
         "dangerous.spawn-call" => Some(keeps_spawn_call),
+        "dangerous.exec-eval" | "dangerous.child-process" => Some(not_comment),
+        "dangerous.system-call" => Some(keeps_system_call),
         _ => None,
     }
 }
@@ -134,9 +150,9 @@ fn rules() -> &'static [Rule] {
             ),
             (
                 "dangerous.child-process",
-                r"(?i)child_process",
+                r#"(?i)child_process\s*\.\s*(exec|spawn|fork|execFile|execSync|spawnSync)|require\(["']child_process["']\)\s*\.\s*(exec|spawn|fork)"#,
                 Severity::High,
-                "Node child_process module",
+                "Node child_process exec/spawn",
             ),
             (
                 "dangerous.exec-call",
@@ -164,9 +180,9 @@ fn rules() -> &'static [Rule] {
             ),
             (
                 "dangerous.subprocess",
-                r"(?i)subprocess\.(call|run|Popen|check_output|check_call)",
+                r"(?i)subprocess\.(call|run|Popen|check_output|check_call)\s*\([^)]*shell\s*=\s*(True|true|1)",
                 Severity::High,
-                "subprocess execution",
+                "subprocess with shell=True",
             ),
             (
                 "dangerous.runtime-exec",
@@ -176,9 +192,9 @@ fn rules() -> &'static [Rule] {
             ),
             (
                 "dangerous.process-builder",
-                r"(?i)ProcessBuilder",
+                r"(?i)\bnew\s+ProcessBuilder\b",
                 Severity::High,
-                "ProcessBuilder",
+                "new ProcessBuilder(...)",
             ),
             (
                 "dangerous.powershell-iex",
@@ -345,7 +361,8 @@ mod tests {
 
     #[test]
     fn database_exec_is_not_a_command_call() {
-        let content = "import Database from \"better-sqlite3\";\ndb.exec(\"PRAGMA query_only=ON\");\n";
+        let content =
+            "import Database from \"better-sqlite3\";\ndb.exec(\"PRAGMA query_only=ON\");\n";
         assert!(!rules_hit("a.ts", content).contains(&"dangerous.exec-call".to_string()));
     }
 

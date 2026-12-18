@@ -79,4 +79,4 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           push: true
-          tags: ghcr.io/tant28403-svg/deepdive:${{ github.ref_name }}
+          tags: ghcr.io/ilovesinigang666/deepdive:${{ github.ref_name }}

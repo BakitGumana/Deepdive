@@ -104,31 +104,61 @@ pub fn scan_file(path: &Path, content: &str) -> Vec<Finding> {
     collapse_ast_duplicates(findings)
 }
 
-/// The AST rule reports the same call as the line-based rule, with a better
-/// message (it names the callee). Drop the line-based duplicate on lines the
-/// AST already covered so each call is reported once.
+/// Collapse regex+AST duplicates and weaker AST findings on the same line.
+///
+/// * Any line covered by an AST taint finding no longer reports the generic
+///   "dangerous call" hit for the same call.
+/// * Line-based `dangerous.*` rules are dropped on lines where the AST
+///   already produced a more precise finding.
 fn collapse_ast_duplicates(findings: Vec<Finding>) -> Vec<Finding> {
     use std::collections::BTreeSet;
 
-    let covered: BTreeSet<(String, Option<usize>)> = findings
+    let tainted: BTreeSet<(String, Option<usize>)> = findings
         .iter()
-        .filter(|finding| finding.rule == "ast.js-dangerous-call")
+        .filter(|finding| finding.rule.ends_with("-tainted-sink"))
         .map(|finding| (finding.location.path.clone(), finding.location.line))
         .collect();
-    if covered.is_empty() {
+
+    let ast_locations: BTreeSet<(String, Option<usize>)> = findings
+        .iter()
+        .filter(|finding| finding.rule.starts_with("ast."))
+        .map(|finding| (finding.location.path.clone(), finding.location.line))
+        .collect();
+
+    if ast_locations.is_empty() {
         return findings;
     }
+
     findings
         .into_iter()
         .filter(|finding| {
-            if !matches!(
-                finding.rule.as_str(),
-                "dangerous.exec-call" | "dangerous.spawn-call"
-            ) || finding.tags.iter().any(|tag| tag == "deobfuscated")
-            {
+            let location = (finding.location.path.clone(), finding.location.line);
+            if finding.tags.iter().any(|tag| tag == "deobfuscated") {
                 return true;
             }
-            !covered.contains(&(finding.location.path.clone(), finding.location.line))
+            // A tainted sink already explains the dangerous call better.
+            if tainted.contains(&location)
+                && matches!(
+                    finding.rule.as_str(),
+                    "ast.js-dangerous-call" | "ast.py-dangerous-call"
+                )
+            {
+                return false;
+            }
+            let overlaps_source_rules = matches!(
+                finding.rule.as_str(),
+                "dangerous.exec-call"
+                    | "dangerous.spawn-call"
+                    | "dangerous.child-process"
+                    | "dangerous.exec-eval"
+                    | "dangerous.system-call"
+                    | "dangerous.os-system"
+                    | "dangerous.subprocess"
+            );
+            if overlaps_source_rules && ast_locations.contains(&location) {
+                return false;
+            }
+            true
         })
         .collect()
 }

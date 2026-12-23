@@ -120,12 +120,140 @@ fn not_comment(line: &str, _has_process_api: bool) -> bool {
     !(t.starts_with('#') || t.starts_with("//") || t.starts_with("/*") || t.starts_with('*'))
 }
 
-/// `platform.system()` is a platform query, not a shell call.
 fn keeps_system_call(line: &str, _has_process_api: bool) -> bool {
     if !not_comment(line, false) {
         return false;
     }
-    !line.to_ascii_lowercase().contains("platform.system")
+    let lower = line.trim_start().to_ascii_lowercase();
+    // A definition named `system` is not a call into the OS.
+    if lower.starts_with("def ")
+        || lower.starts_with("function ")
+        || lower.starts_with("fn ")
+        || lower.starts_with("func ")
+        || lower.starts_with("class ")
+    {
+        return false;
+    }
+    !lower.contains("platform.system")
+}
+
+/// Configuration, markup, and prose files are handled by the config, build,
+/// and document analyzers. Running code-call regexes on them mostly produces
+/// false positives from data strings and example snippets.
+fn is_non_code_path(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if name == "dockerfile"
+        || name.starts_with("dockerfile.")
+        || name == ".env"
+        || name.starts_with(".env.")
+    {
+        return true;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    matches!(
+        ext.as_str(),
+        "json"
+            | "json5"
+            | "jsonc"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "xml"
+            | "ini"
+            | "cfg"
+            | "conf"
+            | "properties"
+            | "csv"
+            | "tsv"
+            | "md"
+            | "rst"
+            | "adoc"
+            | "lock"
+            | "gradle"
+            | "csproj"
+            | "vbproj"
+            | "fsproj"
+            | "sln"
+            | "cmake"
+            | "mk"
+            | "tf"
+            | "tfvars"
+            | "hcl"
+    )
+}
+
+/// Strip a trailing line comment while respecting quoted strings.
+fn strip_comments(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if let Some(q) = quote {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match c {
+            b'"' | b'\'' | b'`' => quote = Some(c),
+            b'#' => return &line[..i],
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => return &line[..i],
+            _ => {}
+        }
+        i += 1;
+    }
+    line
+}
+
+/// Replace string-literal contents with spaces so regex rules do not match
+/// code examples inside strings. Comments should already be stripped.
+fn mask_strings(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for c in line.chars() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+                out.push(' ');
+                continue;
+            }
+            if c == '\\' {
+                escaped = true;
+                out.push(' ');
+                continue;
+            }
+            if c == q {
+                quote = None;
+                out.push(c);
+                continue;
+            }
+            out.push(' ');
+            continue;
+        }
+        match c {
+            '"' | '\'' | '`' => {
+                quote = Some(c);
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 fn keep_filter(id: &str) -> Option<fn(&str, bool) -> bool> {
@@ -144,7 +272,7 @@ fn rules() -> &'static [Rule] {
         let specs: &[(&str, &str, Severity, &str)] = &[
             (
                 "dangerous.exec-eval",
-                r"(?i)\beval\s*\(",
+                r"(?i)(?:^|[^A-Za-z0-9_.$])eval\s*\(",
                 Severity::High,
                 "Use of eval()",
             ),
@@ -168,7 +296,7 @@ fn rules() -> &'static [Rule] {
             ),
             (
                 "dangerous.system-call",
-                r"(?i)\bsystem\s*\(",
+                r"(?i)(?:^|[^A-Za-z0-9_.$])system\s*\(",
                 Severity::High,
                 "system() call",
             ),
@@ -282,7 +410,7 @@ fn rules() -> &'static [Rule] {
             ),
             (
                 "dangerous.fs-rmtree",
-                r"(?i)shutil\.rmtree|(?<![\w-])rmtree\b",
+                r"(?i)shutil\.rmtree|(?:^|[^A-Za-z0-9_-])rmtree\b",
                 Severity::Medium,
                 "recursive delete",
             ),
@@ -309,16 +437,30 @@ fn rules() -> &'static [Rule] {
 }
 
 pub fn scan(path: &Path, content: &str) -> Vec<Finding> {
+    if is_non_code_path(path) {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     let path_str = path.display().to_string();
     let has_process_api = mentions_process_api(content);
     for (line_no, line) in content.lines().enumerate() {
+        let stripped = strip_comments(line);
+        let masked = mask_strings(stripped);
+        if masked.trim().is_empty() {
+            continue;
+        }
         for rule in rules() {
-            if !rule.re.is_match(line) {
+            // Buffer.from(..., 'base64') needs the string argument visible.
+            let haystack = if rule.id == "dangerous.base64-decode" {
+                stripped
+            } else {
+                masked.as_str()
+            };
+            if !rule.re.is_match(haystack) {
                 continue;
             }
             if let Some(keep) = rule.keep {
-                if !keep(line, has_process_api) {
+                if !keep(haystack, has_process_api) {
                     continue;
                 }
             }

@@ -93,6 +93,10 @@ pub fn builtin_rule_ids() -> &'static [&'static str] {
     &[
         "ast.js-tainted-sink",
         "ast.py-tainted-sink",
+        "ast.js-dangerous-call",
+        "ast.js-process-call",
+        "ast.py-dangerous-call",
+        "ast.py-process-call",
         "dangerous.exec-eval",
         "dangerous.child-process",
         "dangerous.exec-call",

@@ -64,6 +64,7 @@ pub fn execute(path: &Path, opts: &Options) -> Result<i32> {
     if !path.exists() {
         anyhow::bail!("target not found: {}", path.display());
     }
+    let started = std::time::Instant::now();
 
     // Merge global config defaults without overriding explicit CLI flags.
     let mut offline = opts.offline;
@@ -281,6 +282,36 @@ pub fn execute(path: &Path, opts: &Options) -> Result<i32> {
     };
     reported.sort_by_key(|a| std::cmp::Reverse(a.severity));
 
+    let scan_flags = crate::reporting::overview::ScanFlags {
+        deep: opts.deep,
+        sandbox: opts.sandbox || opts.sandbox_cmd.is_some(),
+        sandbox_executed: sandbox_report.is_some(),
+        offline,
+        intel: opts.intel,
+        max_size_mb: opts.max_size,
+        min_severity: &min_severity,
+        suppressed,
+        displayed_findings: reported.len(),
+        has_baseline: baseline_diff.is_some(),
+        baseline_new: baseline_diff.as_ref().map(|d| d.new.len()).unwrap_or(0),
+        baseline_resolved: baseline_diff
+            .as_ref()
+            .map(|d| d.resolved.len())
+            .unwrap_or(0),
+    };
+    let overview = crate::reporting::overview::build(
+        path,
+        &files,
+        &types,
+        &dependencies,
+        &reported,
+        &findings,
+        verdict,
+        score,
+        started.elapsed().as_millis() as u64,
+        &scan_flags,
+    );
+
     let color = !opts.no_color && std::io::stdout().is_terminal();
     if let Some(sbom_format) = &opts.sbom {
         let content = match sbom_format.to_lowercase().as_str() {
@@ -299,11 +330,13 @@ pub fn execute(path: &Path, opts: &Options) -> Result<i32> {
                 "verdict": verdict.as_str(),
                 "suppressed": suppressed,
                 "findings": reported,
+                "overview": &overview,
                 "sandbox": sandbox_report,
                 "baseline": baseline_diff.as_ref().map(|diff| serde_json::json!({
                     "new": diff.new.len(),
                     "resolved": diff.resolved.len(),
                     "new_findings": diff.new,
+                    "resolved_findings": diff.resolved,
                 })),
             }))?;
             write_output(&opts.out, &content)?;
@@ -377,29 +410,135 @@ pub fn execute(path: &Path, opts: &Options) -> Result<i32> {
             if let Some(report) = &sandbox_report {
                 print_sandbox_report(report);
             }
+            println!();
+            print!("{}", crate::reporting::overview::render_text(&overview));
         }
     }
 
     Ok(exit)
 }
 
-/// True when a finding is dynamic/behavioral noise in documentation or tests.
-/// These paths describe intent rather than execute it, so `dangerous.*` and
-/// `ast.*` hits there are almost always false positives. Secrets still surface.
+/// True when a finding is noise in a documentation, example, or test path.
+/// These paths describe intent rather than execute it, so `dangerous.*`,
+/// `ast.*`, `build.*`, and `config.*` hits there are false positives.
+/// Placeholder secrets are suppressed too; real-looking credentials still
+/// surface so leaks in tests/fixtures are not silently ignored.
 fn is_doc_or_test_noise(f: &Finding) -> bool {
-    if !matches!(f.rule.as_str(), r if r.starts_with("dangerous.") || r.starts_with("ast.")) {
-        return false;
-    }
     let p = f.location.path.to_ascii_lowercase().replace('\\', "/");
     let file = p.rsplit('/').next().unwrap_or("");
-    p.contains("/tests/")
-        || p.contains("/docs/")
-        || p.contains("/examples/")
-        || p.contains("/samples/")
+    if !is_doc_or_test_path(&p, file) {
+        return false;
+    }
+    let rule = f.rule.as_str();
+    if rule.starts_with("dangerous.")
+        || rule.starts_with("ast.")
+        || rule.starts_with("build.")
+        || rule.starts_with("config.")
+    {
+        return true;
+    }
+    if rule.starts_with("secrets.") && secret_looks_like_placeholder(f) {
+        return true;
+    }
+    false
+}
+
+fn is_doc_or_test_path(p: &str, file: &str) -> bool {
+    const DIR_MARKERS: &[&str] = &[
+        "/tests/",
+        "/test/",
+        "/spec/",
+        "/specs/",
+        "/__tests__/",
+        "/__test__/",
+        "/mocks/",
+        "/__mocks__/",
+        "/benchmarks/",
+        "/benchmark/",
+        "/fixtures/",
+        "/examples/",
+        "/example/",
+        "/samples/",
+        "/sample/",
+        "/docs/",
+        "/doc/",
+        "/documentation/",
+    ];
+    const PREFIXES: &[&str] = &[
+        "tests/",
+        "test/",
+        "spec/",
+        "specs/",
+        "__tests__/",
+        "__test__/",
+        "mocks/",
+        "__mocks__/",
+        "benchmarks/",
+        "benchmark/",
+        "fixtures/",
+        "examples/",
+        "example/",
+        "samples/",
+        "sample/",
+        "docs/",
+        "doc/",
+        "documentation/",
+    ];
+    DIR_MARKERS.iter().any(|dir| p.contains(dir))
+        || PREFIXES.iter().any(|dir| p.starts_with(dir))
         || p.ends_with(".md")
+        || p.ends_with(".mdx")
+        || p.ends_with(".rst")
+        || p.ends_with(".adoc")
         || file.starts_with("test_")
         || file.starts_with("conftest")
-        || p.contains("/fixtures/")
+        || file.ends_with("_test.rs")
+        || file.ends_with("_test.py")
+        || file.ends_with("_test.go")
+        || file.contains(".test.")
+        || file.contains(".spec.")
+        || file.starts_with("readme")
+        || file.starts_with("changelog")
+        || file.starts_with("contributing")
+}
+
+fn secret_looks_like_placeholder(f: &Finding) -> bool {
+    let snippet = f.snippet.as_deref().unwrap_or("");
+    let lower = snippet.to_ascii_lowercase();
+    const MARKERS: &[&str] = &[
+        "example",
+        "placeholder",
+        "dummy",
+        "fake",
+        "redacted",
+        "changeme",
+        "change-me",
+        "change_me",
+        "sample",
+        "your-",
+        "your_",
+        "replace-me",
+        "replace_me",
+        "do-not-use",
+        "not-a-real",
+        "notreal",
+        "test-key",
+        "test_key",
+        "test-secret",
+        "test_secret",
+        "test-token",
+        "test_token",
+    ];
+    if MARKERS.iter().any(|marker| lower.contains(marker)) {
+        return true;
+    }
+    snippet
+        .split(|c: char| {
+            !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '/' | '='))
+        })
+        .any(|token| {
+            token.len() >= 16 && crate::analysis::secrets::is_placeholder(token)
+        })
 }
 
 fn exit_code(opts: &Options, verdict: Verdict, findings: &[Finding]) -> i32 {

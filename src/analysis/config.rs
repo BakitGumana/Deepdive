@@ -41,6 +41,44 @@ fn truncate(value: &str) -> String {
     value.chars().take(160).collect()
 }
 
+/// True when `rm -rf /` targets the filesystem root (e.g. `/`, `/*`, `-- /`)
+/// rather than an absolute subdirectory such as `/tmp/build`.
+fn has_root_rm(lower: &str) -> bool {
+    let needle = "rm -rf /";
+    let mut offset = 0;
+    while let Some(pos) = lower[offset..].find(needle) {
+        let end = offset + pos + needle.len();
+        let next = lower[end..].chars().next();
+        if next.is_none()
+            || next.is_some_and(|c| {
+                c.is_whitespace() || matches!(c, '*' | ';' | '&' | '|' | ')' | '"' | '\'')
+            })
+        {
+            return true;
+        }
+        offset = end;
+    }
+    false
+}
+
+fn has_root_windows_rm(lower: &str) -> bool {
+    let needle = "remove-item -recurse -force c:\\";
+    let mut offset = 0;
+    while let Some(pos) = lower[offset..].find(needle) {
+        let end = offset + pos + needle.len();
+        let next = lower[end..].chars().next();
+        if next.is_none()
+            || next.is_some_and(|c| {
+                c.is_whitespace() || matches!(c, '*' | ';' | '&' | '|' | ')' | '"' | '\'')
+            })
+        {
+            return true;
+        }
+        offset = end;
+    }
+    false
+}
+
 /// Classify a shell command embedded in a CI/build configuration.
 fn command_risk(command: &str) -> Option<(&'static str, Severity)> {
     let lower = command.to_lowercase();
@@ -63,14 +101,14 @@ fn command_risk(command: &str) -> Option<(&'static str, Severity)> {
             Severity::High,
         ));
     }
-    if lower.contains("rm -rf /")
-        || lower.contains("remove-item -recurse -force c:\\")
+    if has_root_rm(&lower)
+        || has_root_windows_rm(&lower)
         || lower.contains("mkfs.")
         || lower.contains("dd if=/dev/zero")
     {
         return Some((
             "contains a destructive filesystem command",
-            Severity::Critical,
+            Severity::High,
         ));
     }
     if lower.contains("base64 -d")
@@ -90,8 +128,8 @@ fn command_risk(command: &str) -> Option<(&'static str, Severity)> {
     if lower.contains("chmod 777") || lower.contains("chmod +x /tmp/") {
         return Some(("makes files world-writable/executable", Severity::Medium));
     }
-    if lower.contains("http://") {
-        return Some(("fetches content over plain HTTP", Severity::Medium));
+    if remote && lower.contains("http://") {
+        return Some(("downloads content over plain HTTP", Severity::Medium));
     }
     None
 }
@@ -543,7 +581,7 @@ fn scan_kubernetes(path: &Path, content: &str) -> Vec<Finding> {
                 path,
                 Some(i + 1),
                 "config.kubernetes-privileged",
-                Severity::Critical,
+                Severity::High,
                 0.9,
                 "Container runs in privileged mode (host access)".to_string(),
                 Some(truncate(code)),

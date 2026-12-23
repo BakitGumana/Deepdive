@@ -16,7 +16,7 @@ fn rules() -> &'static [Rule] {
         let specs: &[(&str, &str, Severity, &str)] = &[
             ("secrets.aws-access-key", r"AKIA[0-9A-Z]{16}", Severity::Critical, "AWS access key ID"),
             ("secrets.aws-secret", r#"(?i)aws.{0,20}secret.{0,20}['"][0-9a-zA-Z/+]{40}['"]"#, Severity::Critical, "AWS secret access key"),
-            ("secrets.github-token", r"gh[pousr]_[A-Za-z0-9]{36,}", Severity::Critical, "GitHub token"),
+            ("secrets.github-token", r"gh[ousr]_[A-Za-z0-9]{36,}", Severity::Critical, "GitHub token"),
             ("secrets.github-classic", r"ghp_[A-Za-z0-9]{36}", Severity::Critical, "GitHub personal access token"),
             ("secrets.slack-token", r"xox[baprs]-[A-Za-z0-9-]{10,}", Severity::High, "Slack token"),
             ("secrets.stripe-key", r"sk_live_[A-Za-z0-9]{24,}", Severity::Critical, "Stripe live secret key"),
@@ -41,9 +41,24 @@ fn rules() -> &'static [Rule] {
 
 /// Return true when a matched secret is a well-known placeholder/example value
 /// (e.g., the AWS documentation key, or tokens made of a single repeated char).
-fn is_placeholder(candidate: &str) -> bool {
+pub(crate) fn is_placeholder(candidate: &str) -> bool {
     let lower = candidate.to_lowercase();
-    if lower.contains("example") || lower.contains("do-not-use") || lower.contains("placeholder") {
+    const MARKERS: &[&str] = &[
+        "example",
+        "do-not-use",
+        "placeholder",
+        "dummy",
+        "fake",
+        "redacted",
+        "changeme",
+        "change-me",
+        "sample",
+        "your-",
+        "your_",
+        "replace-me",
+        "replace_me",
+    ];
+    if MARKERS.iter().any(|marker| lower.contains(marker)) {
         return true;
     }
     // Strip well-known prefixes before the all-same-character heuristic.

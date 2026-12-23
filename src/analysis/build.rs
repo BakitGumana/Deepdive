@@ -16,17 +16,22 @@ pub fn scan(path: &Path, content: &str) -> Vec<Finding> {
                 for (k, val) in scripts {
                     let cmd = val.as_str().unwrap_or("");
                     let lower = cmd.to_lowercase();
-                    let dangerous = k == "preinstall"
-                        || k == "install"
-                        || k == "postinstall"
-                        || lower.contains("curl")
+                    let risky_command = lower.contains("curl")
                         || lower.contains("wget")
                         || lower.contains("| sh")
                         || lower.contains("| bash")
                         || lower.contains("eval ")
-                        || lower.contains("node -e");
+                        || lower.contains("node -e")
+                        || lower.contains("http://")
+                        || lower.contains("base64");
+                    let lifecycle =
+                        matches!(k.as_str(), "preinstall" | "install" | "postinstall");
+                    // Installation hooks are only noteworthy when the command
+                    // itself does something risky. A benign
+                    // `postinstall: node scripts/x.js` is ordinary plumbing.
+                    let dangerous = risky_command || (lifecycle && lower.contains("rm -rf"));
                     if dangerous {
-                        let sev = if k == "preinstall" || k == "postinstall" || k == "install" {
+                        let sev = if lifecycle {
                             Severity::High
                         } else {
                             Severity::Medium
@@ -238,16 +243,26 @@ pub fn scan(path: &Path, content: &str) -> Vec<Finding> {
     // setup.py / pyproject
     if name == "setup.py" {
         for (i, line) in content.lines().enumerate() {
-            let lower = line.to_lowercase();
-            if lower.contains("os.system")
-                || lower.contains("subprocess")
-                || lower.contains("exec(")
-                || lower.contains("eval(")
+            let t = line.trim();
+            let t_lower = t.to_lowercase();
+            if t.starts_with('#') || t_lower.starts_with("import ") || t_lower.starts_with("from ")
             {
+                continue;
+            }
+            // Ignore comments and plain imports; flag actual calls.
+            let code = t.split('#').next().unwrap_or(t).to_lowercase();
+            let suspicious = code.contains("os.system(")
+                || code.contains("subprocess.call(")
+                || code.contains("subprocess.run(")
+                || code.contains("subprocess.popen(")
+                || code.contains("subprocess.check_output(")
+                || code.contains("eval(")
+                || code.contains("exec(");
+            if suspicious {
                 out.push(Finding {
                     id: format!("build.setuppy-{}-{}", path_str, i + 1),
-                    severity: Severity::High,
-                    confidence: 0.8,
+                    severity: Severity::Medium,
+                    confidence: 0.75,
                     rule: "build.setuppy-exec".to_string(),
                     category: "build".to_string(),
                     location: Location {

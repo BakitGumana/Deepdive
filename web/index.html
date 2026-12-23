@@ -258,6 +258,9 @@
         </div>
       </div>
 
+      <!-- Analyst overview: identity, coverage, risk breakdown, capabilities, ATT&CK, IOCs, supply chain -->
+      <div id="overviewWrap" class="space-y-6"></div>
+
       <div class="glass">
         <h2 class="font-semibold mb-3 flex items-center gap-2">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
@@ -282,58 +285,39 @@ files scanned: 234
         </div>
       </div>
 
-      <div class="glass overflow-hidden">
+      <div class="glass overflow-hidden" id="findingsWrap">
         <div class="border-b border-[var(--border)] flex items-center justify-between" style="padding:16px 24px">
           <h2 class="font-semibold">Findings</h2>
           <input id="findingFilter" placeholder="filter rule / path…" class="text-xs" />
         </div>
         <table>
           <thead><tr><th>Severity</th><th>Rule</th><th>Location</th><th>Message</th><th>Conf.</th><th></th></tr></thead>
-          <tbody id="findingsBody">
-            <tr>
-              <td class="sev-high font-bold text-xs">HIGH</td>
-              <td class="mono text-xs">dangerous.exec-eval</td>
-              <td class="mono text-xs">./src/utils.js:42</td>
-              <td class="text-sm">Use of eval()</td>
-              <td class="text-[var(--muted)] text-xs">0.70</td>
-              <td><button class="text-[var(--accent)] hover:underline text-xs" data-open-drawer>details</button></td>
-            </tr>
-          </tbody>
+          <tbody id="findingsBody"></tbody>
         </table>
       </div>
 
-      <div class="grid md:grid-cols-2 gap-8">
+      <div id="baselineWrap" class="grid md:grid-cols-2 gap-8" style="display:none">
         <div class="glass">
-          <h3 class="font-semibold mb-2">New findings (2)</h3>
-          <ul class="space-y-1 text-xs mono">
-            <li class="sev-high">+ dangerous.exec-eval · ./src/utils.js:42</li>
-            <li class="sev-medium">+ secrets.generic-api-key · ./config/prod.json:15</li>
-          </ul>
+          <h3 class="font-semibold mb-2" id="baselineNewTitle">New findings</h3>
+          <ul id="baselineNewList" class="space-y-1 text-xs mono"></ul>
         </div>
         <div class="glass">
-          <h3 class="font-semibold mb-2">Resolved (1)</h3>
-          <ul class="space-y-1 text-xs mono">
-            <li style="color:var(--safe)">- dangerous.child-process · ./old.js:10</li>
-          </ul>
+          <h3 class="font-semibold mb-2" id="baselineResolvedTitle">Resolved</h3>
+          <ul id="baselineResolvedList" class="space-y-1 text-xs mono"></ul>
         </div>
       </div>
 
-      <div class="glass">
+      <div class="glass" id="sandboxWrap" style="display:none">
         <h2 class="font-semibold mb-3">Sandbox report</h2>
         <div class="grid md:grid-cols-4 gap-3 text-sm mb-3">
-          <div><div class="text-xs text-[var(--muted)]">Exit code</div><div class="mono mt-1">0</div></div>
-          <div><div class="text-xs text-[var(--muted)]">Duration</div><div class="mono mt-1">4.2s</div></div>
-          <div><div class="text-xs text-[var(--muted)]">Files created</div><div class="mono mt-1">3</div></div>
-          <div><div class="text-xs text-[var(--muted)]">Network indicators</div><div class="mono mt-1" style="color:var(--unsafe)">2</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Exit code</div><div class="mono mt-1" id="sbExit">—</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Duration</div><div class="mono mt-1" id="sbDur">—</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Files created</div><div class="mono mt-1" id="sbFiles">0</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Network indicators</div><div class="mono mt-1" id="sbNet" style="color:var(--unsafe)">0</div></div>
         </div>
         <details class="text-sm">
           <summary class="cursor-pointer text-[var(--accent)]">Show stdout / stderr / process tree</summary>
-          <pre class="mt-3 max-h-48 overflow-auto text-xs">[sandbox] backend: windows-native
-[sandbox] policy: network=blocked
-[sandbox] files created: 3
-  C:\...\tmp\payload.dll
-[sandbox] network indicators: 2
-  185.220.101.45:443 (TLS)</pre>
+          <pre id="sbDetail" class="mt-3 max-h-48 overflow-auto text-xs"></pre>
         </details>
       </div>
     </section>
@@ -405,19 +389,12 @@ files scanned: 234
 
   <!-- finding detail modal -->
   <div id="drawer" class="modal-backdrop" style="display:none">
-    <div class="modal">
+    <div class="modal" style="max-height:85vh;overflow:auto">
       <div class="flex items-center justify-between mb-4">
         <h2 class="font-semibold text-lg">Finding details</h2>
         <button class="ghost text-xs" id="closeDrawer">Close</button>
       </div>
-    <div class="space-y-3 text-sm">
-      <div><div class="text-xs text-[var(--muted)]">Rule</div><div class="mono mt-1">dangerous.exec-eval</div></div>
-      <div><div class="text-xs text-[var(--muted)]">Severity</div><div class="sev-high mt-1">HIGH (0.70)</div></div>
-      <div><div class="text-xs text-[var(--muted)]">Location</div><div class="mono mt-1">./src/utils.js:42</div></div>
-      <div><div class="text-xs text-[var(--muted)]">Message</div><div class="mt-1">Use of eval()</div></div>
-      <div><div class="text-xs text-[var(--muted)]">Snippet</div><pre class="mt-1 text-xs">eval(userInput);</pre></div>
-      <div><div class="text-xs text-[var(--muted)]">Tags</div><div class="mt-1 flex gap-1"><span class="pill">dangerous-api</span><span class="pill">js</span></div></div>
-    </div>
+      <div id="drawerBody" class="space-y-3 text-sm"></div>
     </div>
   </div>
 
@@ -535,6 +512,10 @@ files scanned: 234
       show('job');
       $('#jobTitle').textContent = 'Job '+id;
       allFindings = [];
+      $('#overviewWrap').innerHTML = '';
+      $('#baselineWrap').style.display = 'none';
+      $('#sandboxWrap').style.display = 'none';
+      $('#findingsBody').innerHTML = '';
       if(pollTimer) clearInterval(pollTimer);
       pollTimer = setInterval(()=>pollJob(id), 1000);
       pollJob(id);
@@ -559,9 +540,10 @@ files scanned: 234
         $('#cancelJobBtn').onclick = async ()=>{ await fetch('/api/jobs/'+id, {method:'DELETE', headers:{'Authorization':'Bearer '+(localStorage.getItem('dd_token')||'')}}); };
 
         if(j.report){
+          const reportFindings = j.report.findings||[];
           const counts = {Critical:0,High:0,Medium:0,Low:0,Info:0};
-          (j.report.findings||[]).forEach(f=>{ if(counts[f.severity]!==undefined) counts[f.severity]++; });
-          const total = (j.report.findings||[]).length || 1;
+          reportFindings.forEach(f=>{ if(counts[f.severity]!==undefined) counts[f.severity]++; });
+          const total = reportFindings.length || 1;
           const colors = {Critical:'var(--sev-critical)',High:'var(--sev-high)',Medium:'var(--sev-medium)',Low:'var(--sev-low)',Info:'var(--sev-info)'};
           $('#sevChart').innerHTML = Object.keys(counts).map(k=>{
             const c = counts[k];
@@ -573,9 +555,12 @@ files scanned: 234
             </div>`;
           }).join('');
 
-          allFindings = j.report.findings||[];
+          allFindings = reportFindings;
           renderFindings(allFindings);
           $('#findingsWrap').style.display = '';
+
+          renderOverview(j.report.overview);
+          renderBaseline(j.report.baseline);
 
           if(j.report.sandbox){
             const s = j.report.sandbox;
@@ -584,11 +569,16 @@ files scanned: 234
             $('#sbDur').textContent = (s.duration_ms||0)+' ms';
             $('#sbFiles').textContent = (s.files_created||[]).length;
             $('#sbNet').textContent = (s.network_indicators||[]).length;
-            $('#sbDetail').textContent = (s.stdout||'') + (s.stderr? '\n[stderr]\n'+s.stderr : '');
+            const tree = (s.process_tree||[]).map(p=>'  '+(p.exe||p.name||JSON.stringify(p))).join('\n');
+            $('#sbDetail').textContent = (s.stdout||'') +
+              (s.stderr? '\n[stderr]\n'+s.stderr : '') +
+              (tree? '\n[process tree]\n'+tree : '');
+          } else {
+            $('#sandboxWrap').style.display = 'none';
           }
 
           // export csv
-          $('#exportCsvBtn').onclick = ()=>exportCsv(j.report.findings||[], id);
+          $('#exportCsvBtn').onclick = ()=>exportCsv(reportFindings, id);
         }
         if(j.status === 'Completed' || j.status === 'Failed' || j.status === 'Cancelled'){
           clearInterval(pollTimer); pollTimer = null;
@@ -599,6 +589,274 @@ files scanned: 234
           showToast('Scan '+j.status+': '+(j.report?j.report.verdict:'')+' (score '+(j.report?j.report.risk_score:'')+')');
         }
       } catch(e){ console.error(e); }
+    }
+
+    function fmtBytes(bytes){
+      bytes = Number(bytes||0);
+      if(bytes >= 1073741824) return (bytes/1073741824).toFixed(2)+' GB';
+      if(bytes >= 1048576) return (bytes/1048576).toFixed(2)+' MB';
+      if(bytes >= 1024) return (bytes/1024).toFixed(1)+' KB';
+      return bytes+' B';
+    }
+    function sevClass(sev){ return 'sev-'+String(sev||'info').toLowerCase(); }
+    function chipList(items, emptyText){
+      if(!items || !items.length) return `<span class="text-xs text-[var(--muted)]">${esc(emptyText||'none')}</span>`;
+      return items.map(x=>`<span class="pill mono text-[11px]" style="word-break:break-all">${esc(x)}</span>`).join('');
+    }
+    function kv(label, value){
+      if(value === undefined || value === null || value === '') return '';
+      return `<div><div class="text-[11px] uppercase tracking-wider text-[var(--muted)]">${esc(label)}</div><div class="mono text-xs mt-0.5" style="word-break:break-all">${esc(value)}</div></div>`;
+    }
+    function renderSection(title, body, subtitle){
+      return `<div class="glass">
+        <div class="flex items-baseline justify-between gap-3 mb-3">
+          <h2 class="font-semibold">${esc(title)}</h2>
+          ${subtitle?`<span class="text-xs text-[var(--muted)] mono">${esc(subtitle)}</span>`:''}
+        </div>
+        ${body}
+      </div>`;
+    }
+
+    function renderOverview(ov){
+      const host = $('#overviewWrap');
+      if(!ov){ host.innerHTML = ''; return; }
+      const t = ov.target || {};
+      const s = ov.scan || {};
+      const risk = ov.risk || {};
+      const cov = ov.coverage || {};
+      const inv = ov.inventory || {};
+      const deps = ov.dependencies || {};
+      const ind = ov.indicators || {};
+      const f = t.file;
+      const g = t.git;
+
+      // --- Summary, identity, coverage ---
+      const identityRows = [
+        kv('Path', t.path),
+        kv('Kind', `${t.kind||'?'} · ${t.files_scanned||0} file(s) scanned · ${fmtBytes(t.size_bytes)}`),
+        f ? kv('File type', `${f.file_type||'unknown'}${f.extension?' (.'+f.extension+')':''} · ${f.lines ?? '—'} lines · entropy ${f.entropy ?? '—'} · executable=${!!f.executable} · hidden=${!!f.hidden}`) : '',
+        f && f.sha256 ? kv('SHA-256', f.sha256) : '',
+        f && f.sha1 ? kv('SHA-1', f.sha1) : '',
+        f && f.md5 ? kv('MD5', f.md5) : '',
+        g ? kv('Git', `${g.repository_root||''} · branch=${g.branch||'—'} · HEAD=${g.head_commit||'—'} · origin=${g.remote_url||'—'}`) : '',
+      ].join('');
+      const scanRows = [
+        kv('Tool / duration', `${s.tool_version||'?'} · ${s.duration_ms??0} ms`),
+        kv('Modes', `deep=${!!s.deep} · sandbox=${!!s.sandbox} · offline=${!!s.offline} · intel=${!!s.intel} · min-severity=${s.min_severity||'info'} · max-size=${s.max_size_mb??'?'}MB`),
+        kv('Findings accounting', `displayed=${s.displayed_findings??0} · hidden-by-min-severity=${risk.hidden_findings??0} · suppressed-by-policy=${s.suppressed_findings??0}`),
+      ].join('');
+      const types = Object.entries(t.file_types||{}).map(([k,v])=>`${k}=${v}`);
+      const limitations = (cov.limitations||[]).map(l=>`<li>${esc(l)}</li>`).join('');
+      const summaryBody = `
+        <p class="text-sm leading-relaxed mb-4">${esc(ov.summary||'')}</p>
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-xl p-4" style="background:rgba(255,255,255,0.03);border:1px solid var(--border)">
+            <div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-3">Target identity</div>
+            <div class="space-y-2">${identityRows}</div>
+            ${types.length?`<div class="mt-3"><div class="text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">File types</div><div class="flex flex-wrap gap-1">${chipList(types)}</div></div>`:''}
+          </div>
+          <div class="rounded-xl p-4" style="background:rgba(255,255,255,0.03);border:1px solid var(--border)">
+            <div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-3">Scan coverage</div>
+            <div class="space-y-2">${scanRows}</div>
+            <div class="mt-3"><div class="text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Skipped directories</div><div class="flex flex-wrap gap-1">${chipList((cov.skipped_directories||[]).map(d=>'/'+d))}</div></div>
+            ${limitations?`<div class="mt-3"><div class="text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Limitations</div><ul class="list-disc list-inside text-xs space-y-1 text-[var(--muted)]">${limitations}</ul></div>`:''}
+          </div>
+        </div>`;
+      const summaryHtml = renderSection('Analyst summary', summaryBody, (risk.verdict||'')+' · score '+(risk.score??'—')+'/100');
+
+      // --- Risk breakdown & verdict reasons ---
+      const buckets = (risk.buckets||[]).map(b=>{
+        const pct = b.cap ? Math.min(100, Math.round((b.capped_points||0)/b.cap*100)) : 0;
+        return `<div class="text-xs" title="${esc(b.description||'')}">
+          <div class="flex justify-between gap-2 mb-1">
+            <span class="font-medium">${esc(b.label||b.bucket)}</span>
+            <span class="mono text-[var(--muted)]">${b.capped_points??0}/${b.cap??0} pts · raw ${b.raw_points??0} · ${b.findings??0} signal(s)</span>
+          </div>
+          <div class="bar"><div style="width:${pct}%;background:var(--accent)"></div></div>
+        </div>`;
+      }).join('');
+      const reasons = (ov.verdict_reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('');
+      const blocking = (risk.blocking_findings||[]);
+      const blockingHtml = blocking.length ? `<div class="mt-3"><div class="text-[11px] uppercase tracking-wider text-[var(--sev-critical)] mb-1">Blocking findings</div>
+        ${blocking.map(f=>`<div class="mono text-xs mb-1">${esc(f.severity)} · ${esc(f.rule)} · ${esc(f.location?.path)}:${esc(f.location?.line||'')}</div>`).join('')}</div>` : '';
+      const riskBody = `
+        <div class="grid md:grid-cols-2 gap-6">
+          <div>
+            <div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-3">Score by bucket (${risk.deduplicated_signals??0} deduplicated signal(s))</div>
+            <div class="space-y-3">${buckets || '<span class="text-xs text-[var(--muted)]">No score contributions</span>'}</div>
+            ${blockingHtml}
+          </div>
+          <div>
+            <div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-2">Why this verdict</div>
+            <ul class="list-disc list-inside text-xs space-y-1.5 leading-relaxed">${reasons || '<li class="text-[var(--muted)]">No verdict rationale recorded.</li>'}</ul>
+          </div>
+        </div>`;
+      const riskHtml = renderSection('Risk breakdown & verdict rationale', riskBody, (risk.verdict||'')+' — '+(risk.score??'—')+'/100');
+
+      // --- Finding summary / top rules ---
+      const fo = ov.findings || {};
+      const sevChips = Object.entries(fo.by_severity||{}).map(([k,v])=>`<span class="pill text-[11px] ${sevClass(k)}">${esc(k)}: ${v}</span>`).join('');
+      const catChips = Object.entries(fo.by_category||{}).map(([k,v])=>`<span class="pill mono text-[11px]">${esc(k)}: ${v}</span>`).join('');
+      const topRules = (fo.top_rules||[]).map(r=>`<tr>
+        <td class="mono text-xs">${esc(r.rule)}</td>
+        <td class="text-xs ${sevClass(r.highest_severity)}">${esc(r.highest_severity)}</td>
+        <td class="text-xs">${esc(r.category)}</td>
+        <td class="text-xs mono text-right">${r.count}</td></tr>`).join('');
+      const findingsBody = `
+        <div class="flex flex-wrap gap-2 mb-3">${sevChips}</div>
+        <div class="flex flex-wrap gap-2 mb-4">${catChips}</div>
+        ${topRules ? `<table><thead><tr><th>Top rule</th><th>Highest</th><th>Category</th><th class="text-right">Count</th></tr></thead><tbody>${topRules}</tbody></table>` : '<span class="text-xs text-[var(--muted)]">No findings.</span>'}`;
+      const findingsHtml = renderSection('Finding summary', findingsBody, (fo.total??0)+' finding(s) · highest '+(fo.highest_severity||'none'));
+
+      // --- Capabilities matrix ---
+      const capCards = (ov.capabilities||[]).map(c=>`<div class="rounded-xl p-3" style="border:1px solid ${c.present?'var(--border-strong)':'var(--border)'};opacity:${c.present?1:0.5}">
+        <div class="flex items-start justify-between gap-2">
+          <span class="font-medium text-sm">${esc(c.label)}</span>
+          ${c.present
+            ? `<span class="pill text-[11px] ${sevClass(c.highest_severity)}">${esc(c.highest_severity||'')} · ${c.findings}</span>`
+            : `<span class="pill text-[11px] text-[var(--muted)]">not observed</span>`}
+        </div>
+        <div class="text-xs text-[var(--muted)] mt-1">${esc(c.description||'')}</div>
+        ${c.rules && c.rules.length ? `<div class="mt-2 flex flex-wrap gap-1">${chipList(c.rules)}</div>` : ''}
+      </div>`).join('');
+      const capsBody = `<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-2">${capCards}</div>`;
+      const capsHtml = renderSection('Capabilities & attack surface', capsBody, (ov.capabilities||[]).filter(c=>c.present).length+' of '+(ov.capabilities||[]).length+' observed');
+
+      // --- ATT&CK tactics ---
+      const tacticRows = (ov.tactics||[]).map(t=>`<div class="rounded-xl p-3 mb-2" style="background:rgba(255,255,255,0.03);border:1px solid var(--border)">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-medium text-sm">${esc(t.name)}</span>
+          <span class="pill text-[11px] ${sevClass(t.highest_severity)}">${esc(t.highest_severity)} · ${t.findings} finding(s)</span>
+        </div>
+        <div class="flex flex-wrap gap-1 mt-2">${(t.techniques||[]).map(x=>`<span class="pill mono text-[11px]">${esc(x.id)} · ${esc(x.name)}</span>`).join('')}</div>
+        ${t.rules && t.rules.length ? `<div class="mt-2 flex flex-wrap gap-1">${chipList(t.rules)}</div>` : ''}
+      </div>`).join('');
+      const tacticsHtml = renderSection('MITRE ATT&CK-style tactics & techniques', tacticRows || '<span class="text-xs text-[var(--muted)]">No ATT&CK-style mapping for these findings.</span>');
+
+      // --- IOCs ---
+      const iocGroup = (label, items) => {
+        if(!items || !items.length) return '';
+        return `<div>
+          <div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-1">${esc(label)} (${items.length})</div>
+          <div class="flex flex-wrap gap-1">${items.map(x=>`<span class="pill mono text-[11px]" style="word-break:break-all">${esc(x)}</span>`).join('')}</div>
+        </div>`;
+      };
+      const iocBody = [
+        iocGroup('URLs', ind.urls),
+        iocGroup('Domains', ind.domains),
+        iocGroup('IP addresses', ind.ip_addresses),
+        iocGroup('Email addresses', ind.emails),
+        iocGroup('File hashes', ind.file_hashes),
+        iocGroup('Suspicious commands', ind.suspicious_commands),
+      ].filter(Boolean).join('');
+      const iocHtml = renderSection('Indicators of compromise', iocBody ? `<div class="space-y-4">${iocBody}</div>` : '<span class="text-xs text-[var(--muted)]">No URLs, domains, IPs, emails, hashes, or suspicious commands were extracted.</span>');
+
+      // --- Inventory & notable files ---
+      const notable = (inv.notable_files||[]).map(n=>`<tr>
+        <td class="mono text-xs" style="word-break:break-all">${esc(n.path)}</td>
+        <td class="mono text-xs">${esc(n.file_type)}</td>
+        <td class="text-xs mono">${fmtBytes(n.size_bytes)}</td>
+        <td class="text-xs">${esc(n.reason)}</td>
+        <td class="mono text-[10px]" style="word-break:break-all">${esc(n.sha256||'—')}</td></tr>`).join('');
+      const largest = (inv.largest_files||[]).map(x=>`<tr>
+        <td class="mono text-xs" style="word-break:break-all">${esc(x.path)}</td>
+        <td class="text-xs">${esc(x.category)}</td>
+        <td class="text-xs mono text-right">${fmtBytes(x.size_bytes)}</td></tr>`).join('');
+      const languages = (inv.languages||[]).map(l=>`<span class="pill mono text-[11px]">${esc(l.language)} · ${l.files} files · ${fmtBytes(l.bytes)}</span>`).join('');
+      const invCounts = [
+        ['Files', inv.total_files], ['Bytes', fmtBytes(inv.total_bytes)], ['Binary', inv.binary_files],
+        ['Archives', inv.archive_files], ['Executables', inv.executable_files], ['Hidden', inv.hidden_files],
+        ['Tests', inv.test_files], ['Docs', inv.doc_files],
+      ].map(([k,v])=>`<div class="rounded-lg px-3 py-2" style="background:rgba(255,255,255,0.03);border:1px solid var(--border)"><div class="text-[10px] uppercase tracking-wider text-[var(--muted)]">${esc(k)}</div><div class="mono text-sm mt-0.5">${esc(v??0)}</div></div>`).join('');
+      const invBody = `
+        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2 mb-4">${invCounts}</div>
+        <div class="flex flex-wrap gap-1 mb-4">${languages || '<span class="text-xs text-[var(--muted)]">No recognized source languages.</span>'}</div>
+        ${notable ? `<div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-1">Notable files</div>
+          <div class="overflow-auto mb-4"><table><thead><tr><th>Path</th><th>Type</th><th>Size</th><th>Why notable</th><th>SHA-256</th></tr></thead><tbody>${notable}</tbody></table></div>` : ''}
+        ${largest ? `<div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-1">Largest files</div>
+          <div class="overflow-auto"><table><thead><tr><th>Path</th><th>Category</th><th class="text-right">Size</th></tr></thead><tbody>${largest}</tbody></table></div>` : ''}`;
+      const invHtml = renderSection('Inventory & notable files', invBody, (inv.total_files??0)+' file(s) · '+fmtBytes(inv.total_bytes));
+
+      // --- Dependencies ---
+      const ecos = Object.entries(deps.by_ecosystem||{}).map(([k,v])=>`${k}=${v}`);
+      const pkgs = (deps.packages||[]).map(p=>`<span class="pill mono text-[11px]">${esc(p.ecosystem)}/${esc(p.name)}@${esc(p.version)}</span>`).join('');
+      const depBody = `
+        <div class="flex flex-wrap gap-2 mb-3">
+          <span class="pill text-xs">total: ${deps.total??0}</span>
+          <span class="pill text-xs">unique: ${deps.unique??0}</span>
+          <span class="pill text-xs">risk findings: ${deps.risk_findings??0}</span>
+          ${deps.highest_risk_severity?`<span class="pill text-xs ${sevClass(deps.highest_risk_severity)}">highest risk: ${esc(deps.highest_risk_severity)}</span>`:''}
+        </div>
+        <div class="mb-3"><div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-1">Ecosystems</div><div class="flex flex-wrap gap-1">${chipList(ecos)}</div></div>
+        <div class="mb-3"><div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-1">Manifests / lockfiles</div><div class="flex flex-wrap gap-1">${chipList(deps.manifests)}</div></div>
+        <div><div class="text-xs uppercase tracking-wider text-[var(--muted)] mb-1">Packages (sample)</div><div class="flex flex-wrap gap-1">${pkgs || '<span class="text-xs text-[var(--muted)]">none</span>'}</div></div>`;
+      const depsHtml = renderSection('Dependencies & supply chain', depBody, (deps.unique??0)+' unique package(s)');
+
+      // --- Affected files ---
+      const affectedRows = (ov.affected_files||[]).map(a=>`<tr>
+        <td class="mono text-xs" style="word-break:break-all">${esc(a.path)}</td>
+        <td class="text-xs ${sevClass(a.highest_severity)}">${esc(a.highest_severity)}</td>
+        <td class="text-xs mono text-right">${a.findings}</td>
+        <td class="mono text-[10px]" style="word-break:break-all">${esc(a.sha256||'—')}</td></tr>`).join('');
+      const affectedHtml = affectedRows ? renderSection('Affected files', `<div class="overflow-auto"><table><thead><tr><th>Path</th><th>Highest</th><th class="text-right">Findings</th><th>SHA-256</th></tr></thead><tbody>${affectedRows}</tbody></table></div>`) : '';
+
+      // --- Priority findings ---
+      const priorityHtml = (ov.priority_findings||[]).length ? renderSection('Priority findings',
+        `<div class="space-y-2">${ov.priority_findings.map((pf,idx)=>`<div class="flex items-start justify-between gap-3 rounded-lg px-3 py-2" style="background:rgba(255,255,255,0.03);border:1px solid var(--border)">
+          <div class="min-w-0">
+            <div class="text-xs"><span class="${sevClass(pf.severity)} font-bold">${esc(pf.severity)}</span> · <span class="mono">${esc(pf.rule)}</span> · <span class="mono text-[var(--muted)]">${esc(pf.location?.path)}:${esc(pf.location?.line||'')}</span></div>
+            <div class="text-xs text-[var(--muted)] mt-0.5" style="word-break:break-word">${esc(pf.message)}</div>
+          </div>
+          <button class="text-[var(--accent)] hover:underline text-xs shrink-0" data-priority-idx="${idx}">details</button>
+        </div>`).join('')}</div>`, 'top '+ov.priority_findings.length+' by severity & confidence') : '';
+
+      // --- Next steps ---
+      const stepsHtml = (ov.next_steps||[]).length ? renderSection('Recommended next steps',
+        `<ol class="list-decimal list-inside text-sm space-y-1.5">${ov.next_steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol>`) : '';
+
+      host.innerHTML = summaryHtml + riskHtml + findingsHtml + capsHtml + tacticsHtml + iocHtml + invHtml + depsHtml + affectedHtml + priorityHtml + stepsHtml;
+
+      host.querySelectorAll('[data-priority-idx]').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          const idx = Number(btn.dataset.priorityIdx);
+          const pf = (ov.priority_findings||[])[idx];
+          if(pf) openFinding(pf);
+        });
+      });
+    }
+
+    function renderBaseline(b){
+      const wrap = $('#baselineWrap');
+      if(!b || (!b.new && !b.resolved)){
+        wrap.style.display = 'none';
+        return;
+      }
+      wrap.style.display = '';
+      const newList = $('#baselineNewList');
+      const resolvedList = $('#baselineResolvedList');
+      $('#baselineNewTitle').textContent = `New findings (${b.new||0})`;
+      $('#baselineResolvedTitle').textContent = `Resolved (${b.resolved||0})`;
+      const nf = b.new_findings || [];
+      newList.innerHTML = nf.length
+        ? nf.map(f=>`<li class="${sevClass(f.severity)}">+ ${esc(f.rule)} · ${esc(f.location?.path)}:${esc(f.location?.line||'')}</li>`).join('')
+        : `<li class="text-[var(--muted)]">${b.new||0} new finding(s)</li>`;
+      const rf = b.resolved_findings || [];
+      resolvedList.innerHTML = rf.length
+        ? rf.map(entry=>`<li style="color:var(--safe)">- ${esc(typeof entry==='string'?entry:JSON.stringify(entry))}</li>`).join('')
+        : `<li class="text-[var(--muted)]">${b.resolved||0} resolved finding(s)</li>`;
+    }
+
+    function openFinding(f){
+      const loc = (f.location?.path||'') + (f.location?.line ? ':'+f.location.line : '');
+      $('#drawerBody').innerHTML = `
+        <div><div class="text-xs text-[var(--muted)]">Rule</div><div class="mono mt-1">${esc(f.rule)}</div></div>
+        <div><div class="text-xs text-[var(--muted)]">Severity</div><div class="${sevClass(f.severity)} mt-1 font-semibold">${esc(String(f.severity||'').toUpperCase())} · confidence ${esc(f.confidence)}</div></div>
+        <div><div class="text-xs text-[var(--muted)]">Category</div><div class="mt-1">${esc(f.category||'—')}</div></div>
+        <div><div class="text-xs text-[var(--muted)]">Location</div><div class="mono mt-1" style="word-break:break-all">${esc(loc)}</div></div>
+        <div><div class="text-xs text-[var(--muted)]">Message</div><div class="mt-1">${esc(f.message)}</div></div>
+        ${f.snippet?`<div><div class="text-xs text-[var(--muted)]">Snippet</div><pre class="mt-1 text-xs" style="white-space:pre-wrap;word-break:break-all">${esc(f.snippet)}</pre></div>`:''}
+        <div><div class="text-xs text-[var(--muted)]">Tags</div><div class="mt-1 flex flex-wrap gap-1">${chipList(f.tags||[], 'no tags')}</div></div>`;
+      $('#drawer').style.display = 'block';
     }
 
     function renderFindings(list){
@@ -614,10 +872,10 @@ files scanned: 234
             <td class="mono text-xs">${esc(f.location.path)}:${esc(f.location.line||'')}</td>
             <td class="text-sm">${esc(f.message)}</td>
             <td class="text-[var(--muted)] text-xs">${esc(f.confidence)}</td>
-            <td><button class="text-[var(--accent)] hover:underline text-xs" data-open-drawer>details</button></td>`;
+            <td><button class="text-[var(--accent)] hover:underline text-xs">details</button></td>`;
+          tr.querySelector('button').addEventListener('click', ()=>openFinding(f));
           tbody.appendChild(tr);
         });
-      document.querySelectorAll('[data-open-drawer]').forEach(b=>b.addEventListener('click',()=>$('#drawer').style.display='block'));
     }
     $('#findingFilter')?.addEventListener('input', ()=>renderFindings(allFindings));
 

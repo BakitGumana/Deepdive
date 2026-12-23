@@ -250,6 +250,18 @@ fn positional_args_text(call: tree_sitter::Node, content: &str, max: usize) -> O
     }
 }
 
+/// True when a call's options object/keyword arguments explicitly enable a
+/// shell (`shell=True`, `shell = 1`, `shell: true`). `shell=False` must not
+/// be treated as a shell invocation.
+fn enables_shell(args: &str) -> bool {
+    let compact: String = args
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    compact.contains("shell=true") || compact.contains("shell=1") || compact.contains("shell:true")
+}
+
 fn simple_identifier(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -317,7 +329,7 @@ fn walk_js(
                 .and_then(|a| a.utf8_text(content.as_bytes()).ok())
                 .unwrap_or("");
             let command_text = positional_args_text(node, content, 2).unwrap_or_default();
-            let shell_invocation = args_text.contains("shell")
+            let shell_invocation = enables_shell(args_text)
                 || func_text == "exec"
                 || func_text == "execSync"
                 || func_text.ends_with(".exec")
@@ -325,25 +337,33 @@ fn walk_js(
             let risky_args = shell_invocation
                 || tainted_by(&command_text, taint).is_some()
                 || source_in(&command_text, JS_SOURCES).is_some();
-            let dangerous = if bare_danger {
-                true
+            let danger = if bare_danger {
+                Some((
+                    "ast.js-dangerous-call",
+                    format!("AST: dangerous call '{}'", func_text),
+                ))
+            } else if js_process_call(func_text, has_process_api) && risky_args {
+                Some((
+                    "ast.js-process-call",
+                    format!("AST: process execution '{}'", func_text),
+                ))
             } else {
-                js_process_call(func_text, has_process_api) && risky_args
+                None
             };
-            if dangerous {
+            if let Some((rule, message)) = danger {
                 let row = node.start_position().row + 1;
                 out.push(Finding {
-                    id: format!("ast.js-dangerous-call-{}-{}", path_str, row),
+                    id: format!("{}-{}-{}", rule, path_str, row),
                     severity: Severity::High,
                     confidence: 0.85,
-                    rule: "ast.js-dangerous-call".to_string(),
+                    rule: rule.to_string(),
                     category: "ast".to_string(),
                     location: Location {
                         path: path_str.to_string(),
                         line: Some(row),
                         column: Some(node.start_position().column + 1),
                     },
-                    message: format!("AST: dangerous call '{}'", func_text),
+                    message,
                     snippet: node
                         .utf8_text(content.as_bytes())
                         .ok()
@@ -402,15 +422,41 @@ fn scan_python(path: &Path, content: &str) -> Vec<Finding> {
     let mut out = Vec::new();
     let path_str = path.display().to_string();
     let mut taint = BTreeMap::new();
-    walk_py(tree.root_node(), content, &path_str, &mut out, &mut taint);
+    let has_process_api = mentions_py_process_api(content);
+    walk_py(
+        tree.root_node(),
+        content,
+        &path_str,
+        &mut out,
+        &mut taint,
+        has_process_api,
+    );
     out
+}
+
+/// Whether the file references a Python process-launching API. A bare
+/// `system(...)`/`spawn(...)` without one is far more likely a user-defined
+/// helper than an OS call.
+fn mentions_py_process_api(content: &str) -> bool {
+    [
+        "os.system",
+        "os.popen",
+        "os.spawn",
+        "subprocess",
+        "from os import system",
+        "from os import popen",
+        "from os import spawn",
+        "pty.spawn",
+    ]
+    .iter()
+    .any(|marker| content.contains(marker))
 }
 
 /// True only when a Python call actually launches a process or runs code.
 /// `server.run(...)`, `asyncio.run(...)`, `platform.system()`,
 /// `subprocess.CompletedProcess(...)`, `subprocess.TimeoutExpired(...)`, and
 /// Neo4j `session.run(...)` are matches/constructors, not command execution.
-fn py_process_call(func: &str) -> bool {
+fn py_process_call(func: &str, has_process_api: bool) -> bool {
     const PROCESS_METHODS: &[&str] = &[
         "run",
         "call",
@@ -421,23 +467,24 @@ fn py_process_call(func: &str) -> bool {
         "popen",
         "spawn",
     ];
-    const BARE: &[&str] = &["eval", "exec", "compile", "system", "popen", "spawn"];
     let (receiver, property) = callee_parts(func);
-    if BARE.contains(&property) && receiver.is_none() {
-        return true;
-    }
     if !PROCESS_METHODS.contains(&property) {
         return false;
     }
+    if receiver.is_none() {
+        // Bare helpers must be backed by an actual process import.
+        return has_process_api && matches!(property, "system" | "popen" | "spawn");
+    }
     // Non-executing subprocess helpers (constructors and result types).
-    if receiver.is_some() && receiver.unwrap().contains("subprocess") {
-        return !matches!(property, "CompletedProcess" | "TimeoutExpired");
+    if let Some(receiver) = receiver {
+        if receiver.contains("subprocess") {
+            return !matches!(property, "CompletedProcess" | "TimeoutExpired");
+        }
     }
     match receiver {
         Some(receiver) => {
             let lower = receiver.to_ascii_lowercase();
-            lower.contains("subprocess")
-                || lower == "os"
+            lower == "os"
                 || lower == "sp"
                 || lower == "_sp"
                 || lower.ends_with("_sp")
@@ -447,11 +494,11 @@ fn py_process_call(func: &str) -> bool {
     }
 }
 
-fn py_sink(func: &str) -> Option<&'static str> {
+fn py_sink(func: &str, has_process_api: bool) -> Option<&'static str> {
     if matches!(func, "eval" | "exec" | "compile") {
         return Some("code injection");
     }
-    if py_process_call(func) {
+    if py_process_call(func, has_process_api) {
         return Some("command injection");
     }
     if func.ends_with("pickle.loads")
@@ -479,6 +526,7 @@ fn walk_py(
     path_str: &str,
     out: &mut Vec<Finding>,
     taint: &mut BTreeMap<String, String>,
+    has_process_api: bool,
 ) {
     if matches!(node.kind(), "assignment" | "augmented_assignment") {
         if let (Some(left), Some(right)) = (
@@ -499,42 +547,47 @@ fn walk_py(
     if node.kind() == "call" {
         if let Some(func) = node.child_by_field_name("function") {
             let func_text = func.utf8_text(content.as_bytes()).unwrap_or("");
-            // Only report a process launch when it is actually risky: a bare
-            // eval/exec/compile, `shell=True`, or user-controlled arguments.
-            // Constant-argv `subprocess.run([...])` is not a finding.
-            let bare_danger = matches!(
-                func_text,
-                "eval" | "exec" | "compile" | "system" | "popen" | "spawn"
-            );
+            // Only report code/process execution when it is actually risky:
+            // bare eval/exec, `shell=True`, or actual process imports.
+            // `re.compile(...)` and user-defined `system()` helpers are not.
+            let code_danger = matches!(func_text, "eval" | "exec");
             let args_text = node
                 .child_by_field_name("arguments")
                 .and_then(|a| a.utf8_text(content.as_bytes()).ok())
                 .unwrap_or("");
-            let shell_invocation = args_text.contains("shell")
-                || matches!(func_text, "system" | "popen")
+            let shell_invocation = enables_shell(args_text)
+                || matches!(func_text, "system" | "popen" | "spawn")
                 || func_text.ends_with(".system")
                 || func_text.ends_with(".popen");
-            let dangerous = if bare_danger {
-                true
+            let process_danger =
+                py_process_call(func_text, has_process_api) && shell_invocation;
+            let danger = if code_danger {
+                Some((
+                    "ast.py-dangerous-call",
+                    format!("AST: dangerous call '{}'", func_text),
+                ))
+            } else if process_danger {
+                Some((
+                    "ast.py-process-call",
+                    format!("AST: process execution '{}'", func_text),
+                ))
             } else {
-                // `subprocess.run([...])` with an argv list is not shell
-                // injection. Only `shell=True` / `os.system` / `os.popen` are.
-                py_process_call(func_text) && shell_invocation
+                None
             };
-            if dangerous {
+            if let Some((rule, message)) = danger {
                 let row = node.start_position().row + 1;
                 out.push(Finding {
-                    id: format!("ast.py-dangerous-call-{}-{}", path_str, row),
+                    id: format!("{}-{}-{}", rule, path_str, row),
                     severity: Severity::High,
                     confidence: 0.85,
-                    rule: "ast.py-dangerous-call".to_string(),
+                    rule: rule.to_string(),
                     category: "ast".to_string(),
                     location: Location {
                         path: path_str.to_string(),
                         line: Some(row),
                         column: Some(node.start_position().column + 1),
                     },
-                    message: format!("AST: dangerous call '{}'", func_text),
+                    message,
                     snippet: node
                         .utf8_text(content.as_bytes())
                         .ok()
@@ -542,9 +595,10 @@ fn walk_py(
                     tags: vec!["ast".to_string(), "python".to_string()],
                 });
             }
-            if let (Some(sink_desc), Some(args)) =
-                (py_sink(func_text), node.child_by_field_name("arguments"))
-            {
+            if let (Some(sink_desc), Some(args)) = (
+                py_sink(func_text, has_process_api),
+                node.child_by_field_name("arguments"),
+            ) {
                 // Only user input in the command/argv is a sink. `env=...`,
                 // `cwd=...`, and other options are not command injection.
                 // List-argv subprocess calls are not shell injection either;
@@ -557,8 +611,8 @@ fn walk_py(
                     })
                     .unwrap_or_default();
                 let command_injection = sink_desc == "command injection";
-                let shell_invocation = args_text.contains("shell")
-                    || matches!(func_text, "system" | "popen")
+                let shell_invocation = enables_shell(args_text)
+                    || matches!(func_text, "system" | "popen" | "spawn")
                     || func_text.ends_with(".system")
                     || func_text.ends_with(".popen");
                 let relevant = !command_injection || shell_invocation;
@@ -575,7 +629,7 @@ fn walk_py(
     }
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        walk_py(child, content, path_str, out, taint);
+        walk_py(child, content, path_str, out, taint, has_process_api);
     }
 }
 
@@ -680,6 +734,43 @@ mod tests {
             "const { exec } = require(\"node:child_process\");\n\
              child_process.exec(command);\n",
         );
-        assert!(rules(&findings).contains(&"ast.js-dangerous-call"));
+        assert!(rules(&findings).contains(&"ast.js-process-call"));
+    }
+
+    #[test]
+    fn python_re_compile_is_not_dynamic_compile() {
+        let findings = scan_ast(
+            Path::new("app.py"),
+            "import re\npattern = re.compile(r'[a-z]+')\n",
+        );
+        assert!(!rules(&findings).contains(&"ast.py-dangerous-call"));
+    }
+
+    #[test]
+    fn python_shell_false_is_not_a_shell_invocation() {
+        let findings = scan_ast(
+            Path::new("app.py"),
+            "import subprocess\nsubprocess.run(['git', 'status'], shell=False)\n",
+        );
+        assert!(!rules(&findings).contains(&"ast.py-process-call"));
+    }
+
+    #[test]
+    fn python_user_defined_system_without_process_import_is_ignored() {
+        let findings = scan_ast(
+            Path::new("app.py"),
+            "def system(command):\n    return command\n\nsystem('hello')\n",
+        );
+        assert!(!rules(&findings).contains(&"ast.py-process-call"));
+    }
+
+    #[test]
+    fn javascript_shell_false_is_not_a_shell_invocation() {
+        let findings = scan_ast(
+            Path::new("app.js"),
+            "const { spawn } = require('node:child_process');\n\
+             spawn('git', ['status'], { shell: false });\n",
+        );
+        assert!(!rules(&findings).contains(&"ast.js-process-call"));
     }
 }

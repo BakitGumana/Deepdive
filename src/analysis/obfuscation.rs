@@ -60,9 +60,11 @@ fn rules() -> &'static [Rule] {
                 "exec of decoded payload",
             ),
             (
+                // Only the builtin `compile(...)`; `re.compile(...)` and other
+                // dotted methods are conventional regex/path APIs.
                 "obfuscation.python-compile",
-                r"(?i)compile\s*\(",
-                Severity::Medium,
+                r"(?i)(?:^|[^A-Za-z0-9_.$])compile\s*\(",
+                Severity::Low,
                 "Dynamic compile()",
             ),
             (
